@@ -118,6 +118,18 @@
   .conteo-msg.ok { display: block; background: #16301b; color: var(--verde); }
   .conteo-msg.mal { display: block; background: #3a1a17; color: var(--rojo); }
 
+  .miniaturas { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  .miniaturas img {
+    width: 64px; height: 64px; object-fit: cover;
+    border-radius: 10px; border: 1px solid var(--borde);
+  }
+  .btn-leer { background: var(--verde); color: #0b1a0c; }
+  .btn-leer:disabled { opacity: .6; cursor: wait; }
+  .aviso { display: none; margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 15px; line-height: 1.45; }
+  .aviso.info { display: block; background: #16301b; color: var(--texto); }
+  .aviso.error { display: block; background: #3a1a17; color: var(--rojo); }
+  .aviso ul { margin: 6px 0 0; padding-left: 18px; }
+
   /* Portada */
   #portada { min-height: 100vh; display: flex; flex-direction: column; }
   body.en-app #portada { display: none; }
@@ -255,6 +267,14 @@
           <span class="flecha">›</span>
         </button>
 
+        <button class="opcion" id="fotosPortada">
+          <div class="icono">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          </div>
+          <div><b>Subir fotos del día</b><span class="sub">La app lee los números y hace la cuenta</span></div>
+          <span class="flecha">›</span>
+        </button>
+
         <a class="opcion" id="descargarApk" href="https://github.com/anfebolivar2-lab/cierre-caja/releases/latest/download/CierreCaja.apk">
           <div class="icono">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18c0 .55.45 1 1 1h1v3.5a1.5 1.5 0 0 0 3 0V19h2v3.5a1.5 1.5 0 0 0 3 0V19h1c.55 0 1-.45 1-1V8H6v10zM3.5 8A1.5 1.5 0 0 0 2 9.5v7a1.5 1.5 0 0 0 3 0v-7A1.5 1.5 0 0 0 3.5 8zm17 0A1.5 1.5 0 0 0 19 9.5v7a1.5 1.5 0 0 0 3 0v-7A1.5 1.5 0 0 0 20.5 8zm-4.97-5.84 1.3-1.3a.5.5 0 1 0-.71-.71l-1.48 1.48A5.9 5.9 0 0 0 12 1c-.96 0-1.86.23-2.66.63L7.85.15a.5.5 0 1 0-.71.71l1.31 1.31A5.97 5.97 0 0 0 6 7h12a5.97 5.97 0 0 0-2.47-4.84zM10 5H9V4h1v1zm5 0h-1V4h1v1z"/></svg>
@@ -272,6 +292,16 @@
   <button class="volver" id="volver">‹ Volver a la portada</button>
   <h1>Cierre de caja</h1>
   <div class="fecha" id="fecha"></div>
+
+  <section class="tarjeta fotos">
+    <h2>Leer fotos</h2>
+    <p class="nota" style="margin-top:0">Sube las fotos del cuaderno y de la caja (puedes escoger varias a la vez). La app llena los datos sola y tú los revisas.</p>
+    <input type="file" id="archivoFotos" accept="image/*" multiple hidden>
+    <button class="btn btn-agregar" id="elegirFotos">Escoger fotos</button>
+    <div class="miniaturas" id="miniaturas"></div>
+    <button class="btn btn-leer" id="leerFotos" hidden>Leer fotos y calcular</button>
+    <div class="aviso" id="avisoFotos"></div>
+  </section>
 
   <section class="tarjeta">
     <h2>Tienda</h2>
@@ -608,6 +638,191 @@ function limpiarDia() {
 
 $("fecha").textContent = new Date().toLocaleDateString("es-CO", {
   weekday: "long", day: "numeric", month: "long", year: "numeric",
+});
+
+// ---------- Leer fotos con Gemini (Firebase AI Logic) ----------
+const firebaseConfig = {
+  apiKey: "AIzaSyCkc4B1JzmEQP1eHgXHq2DpNecPaxKcME8",
+  authDomain: "cierre-caja-30582.firebaseapp.com",
+  projectId: "cierre-caja-30582",
+  storageBucket: "cierre-caja-30582.firebasestorage.app",
+  messagingSenderId: "982023949965",
+  appId: "1:982023949965:web:e10d93ae80dcd49ea59cc4",
+  measurementId: "G-1TBK3KW40Q",
+};
+const FIREBASE_SDK = "https://www.gstatic.com/firebasejs/13.5.0/";
+const MODELOS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+
+const INSTRUCCIONES = `Eres el asistente de cierre de caja de una tienda con canchas de vóley y fútbol en Colombia.
+Te llegan varias fotos del mismo día: puede haber pantallazos del sistema de la tienda y hojas de cuaderno escritas a mano con las reservas.
+Los valores están en pesos colombianos y usan punto para los miles (30.000 = treinta mil).
+
+Devuelve SOLO un JSON con esta forma:
+{
+  "base": número o null,
+  "tiendaEfectivo": número o null,
+  "tiendaTransferencia": número o null,
+  "reservas": [ { "nombre": texto, "cancha": "voley" o "futbol", "efectivo": número, "transferencia": número } ],
+  "totalesEscritos": { "voley": número o null, "futbol": número o null },
+  "dudas": [ texto ]
+}
+
+Reglas:
+- tiendaEfectivo y tiendaTransferencia salen del sistema de la tienda (tarjetas "Efectivo" y "Transferencia" o "Cobrado por método"). No uses el total de ingresos.
+- base es el saldo inicial de la caja si aparece.
+- En "reservas" pon cada reserva una sola vez. "fut", "full" o "fútbol" es futbol; "voley" o "vóley" es voley.
+- Si una reserva pagó una parte en efectivo y otra por transferencia (por ejemplo "mitad 30.000 / 30.000 efectivo"), separa los dos valores.
+- Las líneas de resumen como "vóley total", "trans fut", "efect fut" NO son reservas: úsalas solo para llenar totalesEscritos (total de cada cancha sumando efectivo y transferencia).
+- Si la misma información aparece en dos fotos, no la repitas.
+- Si un número no se lee bien, pon tu mejor lectura y explícalo en "dudas".
+- Usa 0 cuando un medio de pago no aplique. Números sin puntos ni signo $.`;
+
+let fotosElegidas = [];
+
+function comprimirFoto(archivo) {
+  return new Promise((resolver, rechazar) => {
+    const img = new Image();
+    const url = URL.createObjectURL(archivo);
+    img.onload = () => {
+      const max = 1600;
+      const escala = Math.min(1, max / Math.max(img.width, img.height));
+      const lienzo = document.createElement("canvas");
+      lienzo.width = Math.round(img.width * escala);
+      lienzo.height = Math.round(img.height * escala);
+      lienzo.getContext("2d").drawImage(img, 0, 0, lienzo.width, lienzo.height);
+      URL.revokeObjectURL(url);
+      resolver(lienzo.toDataURL("image/jpeg", 0.85).split(",")[1]);
+    };
+    img.onerror = () => rechazar(new Error("No se pudo abrir una de las fotos"));
+    img.src = url;
+  });
+}
+
+function aviso(tipo, html) {
+  const caja = $("avisoFotos");
+  caja.className = "aviso " + tipo;
+  caja.innerHTML = html;
+}
+
+function escapar(texto) {
+  return String(texto).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function leerJson(texto) {
+  const limpio = texto.replace(/```(json)?/g, "").trim();
+  const inicio = limpio.indexOf("{");
+  const fin = limpio.lastIndexOf("}");
+  return JSON.parse(limpio.slice(inicio, fin + 1));
+}
+
+function plata(valor) {
+  const n = Math.round(Number(valor));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+async function pedirLectura(partes) {
+  const { initializeApp, getApps } = await import(FIREBASE_SDK + "firebase-app.js");
+  const { getAI, getGenerativeModel, GoogleAIBackend } = await import(FIREBASE_SDK + "firebase-ai.js");
+
+  const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+  const ai = getAI(app, { backend: new GoogleAIBackend() });
+
+  let ultimoError;
+  for (const nombre of MODELOS) {
+    try {
+      const modelo = getGenerativeModel(ai, {
+        model: nombre,
+        generationConfig: { responseMimeType: "application/json", temperature: 0 },
+      });
+      const resultado = await modelo.generateContent([INSTRUCCIONES, ...partes]);
+      return leerJson(resultado.response.text());
+    } catch (e) {
+      ultimoError = e;
+    }
+  }
+  throw ultimoError;
+}
+
+function aplicarLectura(datos) {
+  if (datos.base) $("base").value = plata(datos.base).toLocaleString("es-CO");
+  if (datos.tiendaEfectivo != null) $("tiendaEfectivo").value = plata(datos.tiendaEfectivo).toLocaleString("es-CO");
+  if (datos.tiendaTransferencia != null) $("tiendaTransf").value = plata(datos.tiendaTransferencia).toLocaleString("es-CO");
+
+  const leidas = Array.isArray(datos.reservas) ? datos.reservas : [];
+  reservas = leidas.map((r) => nuevaReserva({
+    nombre: String(r.nombre || "").slice(0, 60),
+    cancha: r.cancha === "futbol" ? "futbol" : "voley",
+    efectivo: plata(r.efectivo),
+    transf: plata(r.transferencia),
+  }));
+  if (!reservas.length) reservas = [nuevaReserva()];
+
+  pintarReservas();
+  const c = calcular();
+
+  // Comparar con los totales escritos en el cuaderno
+  const alertas = [];
+  const escritos = datos.totalesEscritos || {};
+  const voley = c.voleyEf + c.voleyTr;
+  const futbol = c.futbolEf + c.futbolTr;
+  if (escritos.voley && plata(escritos.voley) !== voley) {
+    alertas.push("El cuaderno dice vóley " + pesos(plata(escritos.voley)) + ", pero las reservas suman " + pesos(voley) + ".");
+  }
+  if (escritos.futbol && plata(escritos.futbol) !== futbol) {
+    alertas.push("El cuaderno dice fútbol " + pesos(plata(escritos.futbol)) + ", pero las reservas suman " + pesos(futbol) + ".");
+  }
+  for (const d of datos.dudas || []) alertas.push(String(d));
+
+  let html = "<b>Listo:</b> leí " + leidas.length + " reservas de " + fotosElegidas.length +
+    " foto(s). Entregar: <b>" + pesos(c.efectivoDelDia) + "</b>. Revisa los datos de abajo antes de entregar.";
+  if (alertas.length) html += "<ul>" + alertas.map((a) => "<li>" + escapar(a) + "</li>").join("") + "</ul>";
+  aviso(alertas.length ? "error" : "info", html);
+}
+
+$("elegirFotos").addEventListener("click", () => $("archivoFotos").click());
+
+$("archivoFotos").addEventListener("change", () => {
+  fotosElegidas = Array.from($("archivoFotos").files || []).slice(0, 10);
+  const mini = $("miniaturas");
+  mini.innerHTML = "";
+  for (const f of fotosElegidas) {
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(f);
+    img.alt = "";
+    mini.appendChild(img);
+  }
+  $("leerFotos").hidden = fotosElegidas.length === 0;
+  $("elegirFotos").textContent = fotosElegidas.length ? "Cambiar fotos (" + fotosElegidas.length + ")" : "Escoger fotos";
+  $("avisoFotos").className = "aviso";
+});
+
+$("leerFotos").addEventListener("click", async () => {
+  const boton = $("leerFotos");
+  if (!fotosElegidas.length) return;
+  boton.disabled = true;
+  boton.textContent = "Leyendo fotos…";
+  aviso("info", "Leyendo " + fotosElegidas.length + " foto(s), espera unos segundos…");
+
+  try {
+    const partes = [];
+    for (const f of fotosElegidas) {
+      partes.push({ inlineData: { mimeType: "image/jpeg", data: await comprimirFoto(f) } });
+    }
+    const datos = await pedirLectura(partes);
+    aplicarLectura(datos);
+  } catch (e) {
+    console.error(e);
+    aviso("error", "No se pudieron leer las fotos. Revisa que tengas internet e inténtalo de nuevo." +
+      (navigator.onLine ? "" : " (Parece que no hay conexión.)"));
+  } finally {
+    boton.disabled = false;
+    boton.textContent = "Leer fotos y calcular";
+  }
+});
+
+$("fotosPortada").addEventListener("click", () => {
+  abrirApp();
+  $("archivoFotos").click();
 });
 
 if (navigator.userAgent.includes("CierreCajaApp")) document.body.classList.add("en-apk");
