@@ -796,7 +796,7 @@ const firebaseConfig = {
   measurementId: "G-1TBK3KW40Q",
 };
 const FIREBASE_SDK = "https://www.gstatic.com/firebasejs/13.5.0/";
-const MODELOS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+const MODELOS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
 
 const INSTRUCCIONES = `Eres el asistente de cierre de caja de una tienda con canchas de vóley y fútbol en Colombia.
 Te llegan varias fotos del mismo día: puede haber pantallazos del sistema de la tienda y hojas de cuaderno escritas a mano con las reservas.
@@ -886,6 +886,8 @@ async function pedirLectura(partes) {
       return leerJson(resultado.response.text());
     } catch (e) {
       ultimoError = e;
+      // Solo vale la pena probar otro modelo si este no existe
+      if (!/not found|404/i.test(String(e && e.message))) throw e;
     }
   }
   throw ultimoError;
@@ -960,8 +962,15 @@ $("leerFotos").addEventListener("click", async () => {
     aplicarLectura(datos);
   } catch (e) {
     console.error(e);
-    aviso("error", "No se pudieron leer las fotos. Revisa que tengas internet e inténtalo de nuevo." +
-      (navigator.onLine ? "" : " (Parece que no hay conexión.)"));
+    const detalle = String((e && (e.message || e.code)) || e).slice(0, 400);
+    let pista = "";
+    if (!navigator.onLine) pista = "Parece que no hay conexión.";
+    else if (/API has not been used|SERVICE_DISABLED|firebasevertexai|not enabled/i.test(detalle)) pista = "Falta activar AI Logic (Gemini Developer API) en Firebase.";
+    else if (/not found|404/i.test(detalle)) pista = "El modelo de Gemini no está disponible.";
+    else if (/quota|429|RESOURCE_EXHAUSTED/i.test(detalle)) pista = "Se pasó el límite gratis de hoy; intenta más tarde.";
+    else if (/API key|403|PERMISSION_DENIED|referer/i.test(detalle)) pista = "Firebase no le dio permiso a la app.";
+    aviso("error", "No se pudieron leer las fotos. " + escapar(pista) +
+      '<br><small style="opacity:.8">Detalle: ' + escapar(detalle) + "</small>");
   } finally {
     boton.disabled = false;
     boton.textContent = "Leer fotos y calcular";
