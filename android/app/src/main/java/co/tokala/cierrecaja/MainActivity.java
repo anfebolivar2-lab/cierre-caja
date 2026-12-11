@@ -4,11 +4,21 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -128,6 +138,52 @@ public class MainActivity extends Activity {
         public void copiar(String texto) {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("Cierre de caja", texto));
+        }
+
+        // Guarda la imagen, el PDF o el Excel en Descargas y ofrece compartirlo
+        @JavascriptInterface
+        public boolean guardarArchivo(String nombre, String mime, String base64) {
+            try {
+                byte[] datos = Base64.decode(base64, Base64.DEFAULT);
+                Uri uri;
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues valores = new ContentValues();
+                    valores.put(MediaStore.Downloads.DISPLAY_NAME, nombre);
+                    valores.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    valores.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, valores);
+                    if (uri == null) return false;
+                    try (OutputStream salida = getContentResolver().openOutputStream(uri)) {
+                        salida.write(datos);
+                    }
+                } else {
+                    File carpeta = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    File archivo = new File(carpeta, nombre);
+                    try (FileOutputStream salida = new FileOutputStream(archivo)) {
+                        salida.write(datos);
+                    }
+                    uri = null;
+                }
+
+                final Uri compartir = uri;
+                runOnUiThread(() -> {
+                    Toast.makeText(MainActivity.this, "Guardado en Descargas: " + nombre, Toast.LENGTH_LONG).show();
+                    if (compartir != null) {
+                        Intent enviar = new Intent(Intent.ACTION_SEND);
+                        enviar.setType(mime);
+                        enviar.putExtra(Intent.EXTRA_STREAM, compartir);
+                        enviar.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        try {
+                            startActivity(Intent.createChooser(enviar, "Compartir " + nombre));
+                        } catch (ActivityNotFoundException ignored) {
+                        }
+                    }
+                });
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
     }
 }
