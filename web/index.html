@@ -1623,9 +1623,12 @@ function avisoExportar(tipo, texto) {
 
 // En el APK se guarda con Android; en el navegador se descarga normal
 let ultimoArchivo = null;
+let ultimoFormato = "imagen";
+let soloPreparar = false;   // crea el archivo sin descargarlo (lo manda el APK a WhatsApp)
 
 function entregarArchivo(nombre, mime, base64) {
   ultimoArchivo = { nombre, mime, base64 };
+  if (soloPreparar) return;
   $("avisoWhatsapp").className = "aviso";
   $("compartirArchivo").hidden = !puedeCompartirArchivo();
   try { $("numeroWhatsapp").value = localStorage.getItem("cierre-caja-whatsapp-numero") || $("numeroWhatsapp").value; } catch (e) {}
@@ -1682,11 +1685,34 @@ function avisoWhatsapp(tipo, texto) {
 $("enviarWhatsapp").addEventListener("click", async () => {
   const numero = numeroWhatsapp($("numeroWhatsapp").value);
   if (!numero) { avisoWhatsapp("error", "Escribe el número completo, por ejemplo 300 123 4567."); return; }
-  if (!ultimoArchivo) {
-    // Si todavía no tocó Imagen, PDF o Excel, se crea la imagen primero
+  try { localStorage.setItem("cierre-caja-whatsapp-numero", $("numeroWhatsapp").value.trim()); } catch (e) {}
+
+  // En la app (APK) se manda el archivo mismo al chat de ese número
+  const nativo = !!(window.AndroidApp && typeof window.AndroidApp.enviarWhatsapp === "function");
+  if (nativo) {
+    $("enviarWhatsapp").disabled = true;
+    try {
+      soloPreparar = true;
+      await exportar(ultimoFormato || "imagen");   // siempre con los datos de ahora
+    } catch (e) {
+      avisoWhatsapp("error", "No se pudo crear el archivo del cierre.");
+      return;
+    } finally {
+      soloPreparar = false;
+      $("enviarWhatsapp").disabled = false;
+    }
+    const ok = window.AndroidApp.enviarWhatsapp(ultimoArchivo.nombre, ultimoArchivo.mime, ultimoArchivo.base64, numero);
+    if (ok) {
+      avisoWhatsapp("info", "Se abrió WhatsApp con " + ultimoArchivo.nombre + " listo para ese número. Toca la flecha de enviar de WhatsApp.");
+      return;
+    }
+    avisoWhatsapp("error", "No se pudo abrir WhatsApp con el archivo. Se abre el chat con el resumen; adjunta el archivo con el clip.");
+  } else if (!ultimoArchivo) {
+    // En el navegador: si todavía no tocó Imagen, PDF o Excel, se crea la imagen primero
     try { await exportar("imagen"); } catch (e) { avisoWhatsapp("error", "No se pudo crear la imagen del cierre."); return; }
   }
-  try { localStorage.setItem("cierre-caja-whatsapp-numero", $("numeroWhatsapp").value.trim()); } catch (e) {}
+
+  // Respaldo (navegador): abre el chat con el resumen escrito; el archivo se adjunta con el clip
   const c = cierreActual();
   const mensaje = "Cierre de caja del " + fechaLegible(c.fecha) + "\nVendido: " + pesos(c.totalVendido) +
     "\nEntregar: " + pesos(c.entregar) + (c.entregaA ? " a " + c.entregaA : "") + "\nArchivo: " + ultimoArchivo.nombre;
@@ -1697,7 +1723,7 @@ $("enviarWhatsapp").addEventListener("click", async () => {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  avisoWhatsapp("info", "Se abrió WhatsApp con ese número. Toca el clip (📎) y adjunta " + ultimoArchivo.nombre + " desde Descargas.");
+  if (!nativo) avisoWhatsapp("info", "Se abrió WhatsApp con ese número. Toca el clip (📎) y adjunta " + ultimoArchivo.nombre + " desde Descargas.");
 });
 
 $("compartirArchivo").addEventListener("click", async () => {
@@ -1712,6 +1738,7 @@ $("compartirArchivo").addEventListener("click", async () => {
 });
 
 async function exportar(formato) {
+  ultimoFormato = formato;
   if (formato === "imagen") {
     const png = dibujarTabla().toDataURL("image/png").split(",")[1];
     entregarArchivo(nombreArchivo("png"), "image/png", png);
