@@ -1374,7 +1374,51 @@ function mostrarPanelDia(fecha, texto = "") {
     <p>Efectivo que debe quedar en caja: ${pesos(Number(c.enCaja) || 0)}</p>
     <p>Lo contado: ${contado} · ${escapar(estado)}</p>
     <button type="button" class="btn btn-secundario" data-editar-fecha="${escapar(fecha)}">Editar este día</button>
+    <button type="button" class="btn btn-secundario" data-borrar-fecha="${escapar(fecha)}" style="color:#ff8a80">Borrar este día</button>
     <button type="button" class="btn btn-secundario" data-cerrar-dia>Cerrar</button>`;
+}
+
+async function borrarDia(fecha) {
+  const c = cierresHist[fecha];
+  if (!c || !fechaValida(fecha)) return;
+  if (!await confirmar("¿Borrar el cierre del " + fechaLegible(fecha) + "? Se borra de la base de datos y de este celular. Antes se guarda una copia de seguridad en este celular.", "Sí, borrar este día")) return;
+  // Copia de seguridad antes de borrar
+  try {
+    const papelera = JSON.parse(localStorage.getItem("cierre-caja-papelera")) || {};
+    const copia = { ...c };
+    delete copia.guardado;
+    papelera[fecha] = { borrado: new Date().toISOString(), cierre: copia };
+    localStorage.setItem("cierre-caja-papelera", JSON.stringify(papelera));
+  } catch (e) {
+    await confirmar("No se pudo guardar la copia de seguridad, así que no se borró nada.", "Entendido");
+    return;
+  }
+  const aviso = $("avisoHist");
+  try {
+    if (c.enNube) {
+      const { db, fs } = await firestore();
+      await fs.deleteDoc(fs.doc(db, "cierres", fecha));
+    }
+  } catch (e) {
+    console.error(e);
+    aviso.className = "aviso error";
+    aviso.textContent = "No se pudo borrar de la base de datos (las reglas de Firebase aún no permiten borrar). No se borró nada. La copia de seguridad quedó guardada.";
+    return;
+  }
+  const hist = historialLocal();
+  delete hist[fecha];
+  try { localStorage.setItem(CLAVE_HIST, JSON.stringify(hist)); } catch (e) {}
+  try {
+    const mapa = JSON.parse(localStorage.getItem("cierre-caja-ultima-sync") || "{}");
+    delete mapa[fecha];
+    localStorage.setItem("cierre-caja-ultima-sync", JSON.stringify(mapa));
+  } catch (e) {}
+  delete cierresHist[fecha];
+  $("panelVerDia").hidden = true;
+  pintarCalendario();
+  pintarHistorial();
+  aviso.className = "aviso info";
+  aviso.textContent = "Se borró el " + fechaLegible(fecha) + ". Quedó una copia de seguridad en este celular.";
 }
 
 async function elegirDiaHist(fecha) {
@@ -1414,7 +1458,9 @@ $("calendarioHist").addEventListener("click", (e) => {
 $("panelVerDia").addEventListener("click", (e) => {
   if (e.target.closest("[data-cerrar-dia]")) { $("panelVerDia").hidden = true; return; }
   const editar = e.target.closest("[data-editar-fecha]");
-  if (editar) abrirCierreParaEditar(editar.dataset.editarFecha);
+  if (editar) { abrirCierreParaEditar(editar.dataset.editarFecha); return; }
+  const borrar = e.target.closest("[data-borrar-fecha]");
+  if (borrar) borrarDia(borrar.dataset.borrarFecha);
 });
 
 async function abrirHistorial() {
