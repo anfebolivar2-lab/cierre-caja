@@ -458,6 +458,7 @@
     <input id="entregaA" value="Yina">
   </div>
   <button class="btn btn-leer" id="guardarCierre">Guardar cierre</button>
+  <small class="sub">Lo que escribas se guarda solo. Este botón es para guardar a mano.</small>
   <div class="aviso" id="avisoGuardar"></div>
   <button class="btn btn-secundario" id="copiar">Copiar resumen para WhatsApp</button>
   <button class="btn btn-secundario" id="nuevoDia">Empezar día nuevo</button>
@@ -612,6 +613,7 @@ function pintarReservas() {
       reservas.splice(i, 1);
       pintarReservas();
       calcular();
+      cambioUsuario();
     });
 
     lista.appendChild(caja);
@@ -643,6 +645,7 @@ function pintarGastos() {
       gastos.splice(i, 1);
       pintarGastos();
       calcular();
+      cambioUsuario();
     });
 
     lista.appendChild(caja);
@@ -838,11 +841,12 @@ function resumenTexto() {
   $(id).addEventListener("input", () => { formatearCampo($(id)); calcular(); });
 });
 $("entregaA").addEventListener("input", calcular);
-$("fechaCierre").addEventListener("change", guardar);
+$("fechaCierre").addEventListener("change", () => { guardar(); cambioUsuario(); });
 
 $("agregarGasto").addEventListener("click", () => {
   gastos.push(nuevoGasto());
   pintarGastos();
+  cambioUsuario();
   const conceptos = document.querySelectorAll('[data-campo="concepto"]');
   conceptos[conceptos.length - 1].focus();
 });
@@ -850,6 +854,7 @@ $("agregarGasto").addEventListener("click", () => {
 $("agregarReserva").addEventListener("click", () => {
   reservas.push(nuevaReserva());
   pintarReservas();
+  cambioUsuario();
   const nombres = document.querySelectorAll('[data-campo="nombre"]');
   nombres[nombres.length - 1].focus();
 });
@@ -890,6 +895,8 @@ $("diaNuevoPortada").addEventListener("click", async () => {
 $("nuevoDia").addEventListener("click", limpiarDia);
 
 async function limpiarDia() {
+  clearTimeout(autoTimer);
+  autoTimer = null;
   if (formularioTieneDatos() && !await confirmar("Vas a empezar un día nuevo y se borra lo que escribiste hoy (ventas, reservas y gastos). La base se conserva. ¿Seguir?", "Sí, empezar día nuevo")) return false;
   respaldarFormulario();
   const base = $("base").value;
@@ -1169,12 +1176,37 @@ function avisoGuardar(tipo, texto) {
   caja.textContent = texto;
 }
 
-$("guardarCierre").addEventListener("click", async () => {
+let autoBloqueadas = new Set(), autoOnlineRegistrado = false, autoTimer = null, autoEnCurso = false, autoCambios = false, autoContador = 0;
+function fechaValida(f) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return false;
+  const d = new Date(f + "T00:00:00Z");
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f;
+}
+function cambioUsuario() {
+  autoContador++;
+  if (document.body.classList.contains("en-historial")) return;
+  guardar();
+  const fecha = $("fechaCierre").value;
+  autoBloqueadas.delete(fecha);
+  clearTimeout(autoTimer);
+  if (fechaValida(fecha) && formularioTieneDatos()) autoTimer = setTimeout(() => subirCierre({ automatico: true }), 3000);
+}
+document.addEventListener("input", (e) => { if (e.target.closest("main")) cambioUsuario(); });
+document.addEventListener("change", (e) => { if (e.target.closest("main")) cambioUsuario(); });
+window.addEventListener("online", () => { if (autoOnlineRegistrado) { autoOnlineRegistrado = false; cambioUsuario(); } });
+$("guardarCierre").addEventListener("click", () => { clearTimeout(autoTimer); autoBloqueadas.delete($("fechaCierre").value); subirCierre({ automatico: false }); });
+
+async function subirCierre({ automatico = false } = {}) {
+  const token = autoContador;
+  if (automatico && autoEnCurso) { autoCambios = true; return; }
+  if (automatico) { autoEnCurso = true; autoCambios = false; avisoGuardar("info", "Guardando…"); }
   const cierre = cierreActual();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(cierre.fecha)) {
-    avisoGuardar("error", "Escoge la fecha del cierre arriba.");
+  if (!fechaValida(cierre.fecha) || (automatico && !formularioTieneDatos())) {
+    if (!automatico) avisoGuardar("error", "Escoge la fecha del cierre arriba.");
+    if (automatico) autoEnCurso = false;
     return;
   }
+  if (automatico && autoBloqueadas.has(cierre.fecha)) { autoEnCurso = false; return; }
 
   // Los gastos van dentro del mismo documento
   const { gastos: salidas, ...resto } = cierre;
@@ -1182,8 +1214,7 @@ $("guardarCierre").addEventListener("click", async () => {
 
   guardarLocal(cierre);
   const boton = $("guardarCierre");
-  boton.disabled = true;
-  boton.textContent = "Guardando…";
+  if (!automatico) { boton.disabled = true; boton.textContent = "Guardando…"; }
 
   try {
     const { db, fs } = await firestore();
@@ -1191,6 +1222,13 @@ $("guardarCierre").addEventListener("click", async () => {
     const snap = await fs.getDoc(referencia);
     if (snap.exists()) {
       const datosNube = snap.data();
+      const ultima = JSON.parse(localStorage.getItem("cierre-caja-ultima-sync") || "{}");
+      const msGuardado = datosNube.guardado && typeof datosNube.guardado.toMillis === "function" ? datosNube.guardado.toMillis() : null;
+      if (automatico && msGuardado !== ultima[cierre.fecha]) {
+        autoBloqueadas.add(cierre.fecha);
+        avisoGuardar("error", "Hay un cierre de este día en la base de datos que este celular no ha visto. No se subió nada: toca Guardar cierre para decidir.");
+        return;
+      }
       if (datosNube.guardado && typeof datosNube.guardado.toMillis === "function") {
         datosNube.guardado = datosNube.guardado.toMillis();
       }
@@ -1199,7 +1237,7 @@ $("guardarCierre").addEventListener("click", async () => {
         respaldos[cierre.fecha] = { copiadoEn: new Date().toISOString(), datos: datosNube };
         localStorage.setItem("cierre-caja-respaldo-nube", JSON.stringify(respaldos));
       } catch (e) {}
-      const reemplazar = await confirmar(
+      const reemplazar = automatico || await confirmar(
         "Ya hay un cierre guardado del " + fechaLegible(cierre.fecha) + " en la base de datos (entregado " + pesos(Number(datosNube.entregar) || 0) + "). Si sigues, se reemplaza por el que tienes ahora (entregar " + pesos(cierre.entregar) + "). Se guarda una copia del anterior en este celular. ¿Reemplazarlo?",
         "Sí, reemplazar"
       );
@@ -1210,15 +1248,24 @@ $("guardarCierre").addEventListener("click", async () => {
     }
     await fs.setDoc(referencia, { ...doc, guardado: fs.serverTimestamp() });
     guardarLocal(cierre, false);
-    avisoGuardar("info", "Cierre del " + fechaLegible(cierre.fecha) + " guardado en la base de datos.");
+    const despues = await fs.getDoc(referencia);
+    const timestamp = despues.data().guardado;
+    if (timestamp && typeof timestamp.toMillis === "function") {
+      const mapa = JSON.parse(localStorage.getItem("cierre-caja-ultima-sync") || "{}"); mapa[cierre.fecha] = timestamp.toMillis();
+      localStorage.setItem("cierre-caja-ultima-sync", JSON.stringify(mapa));
+    }
+    if (automatico) {
+      if (token === autoContador && !autoCambios) avisoGuardar("info", "✓ Guardado automáticamente a las " + new Date().toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" }));
+    } else avisoGuardar("info", "Cierre del " + fechaLegible(cierre.fecha) + " guardado en la base de datos.");
   } catch (e) {
     console.error(e);
-    avisoGuardar("error", "Quedó guardado en este celular, pero no se pudo subir a la base de datos. Revisa el internet y vuelve a tocar Guardar.");
+    if (automatico) { avisoGuardar("error", "Sin internet: queda guardado en este celular y se subirá solo cuando vuelva la conexión."); autoOnlineRegistrado = true; }
+    else avisoGuardar("error", "Quedó guardado en este celular, pero no se pudo subir a la base de datos. Revisa el internet y vuelve a tocar Guardar.");
   } finally {
-    boton.disabled = false;
-    boton.textContent = "Guardar cierre";
+    if (!automatico) { boton.disabled = false; boton.textContent = "Guardar cierre"; }
+    if (automatico) { autoEnCurso = false; if (autoCambios) { autoCambios = false; clearTimeout(autoTimer); autoTimer = setTimeout(() => subirCierre({ automatico: true }), 3000); } }
   }
-});
+}
 
 // Convierte un documento de Firestore al formato de la app
 function desdeNube(d) {
@@ -1304,6 +1351,12 @@ $("listaHist").addEventListener("click", async (e) => {
   if (!c) return;
   if (formularioTieneDatos() && !await confirmar("Abrir este cierre reemplaza lo que tienes escrito ahora. ¿Seguir?", "Sí, abrir ese cierre")) return;
   respaldarFormulario();
+
+  if (c.enNube && c.guardado && typeof c.guardado.toMillis === "function") {
+    const mapa = JSON.parse(localStorage.getItem("cierre-caja-ultima-sync") || "{}");
+    mapa[c.fecha] = c.guardado.toMillis();
+    localStorage.setItem("cierre-caja-ultima-sync", JSON.stringify(mapa));
+  }
 
   $("fechaCierre").value = c.fecha;
   $("base").value = (Number(c.base) || 0).toLocaleString("es-CO");
