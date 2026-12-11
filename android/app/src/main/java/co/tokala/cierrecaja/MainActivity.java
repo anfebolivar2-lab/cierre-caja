@@ -168,7 +168,7 @@ public class MainActivity extends Activity {
         return nombre.isEmpty() ? "cierre" : nombre;
     }
 
-    // Abre WhatsApp en el chat de ese número con el archivo ya adjunto
+    // Abre WhatsApp con el archivo adjunto: en el chat de ese número, o con la lista de contactos si no hay número
     private void abrirWhatsapp(Uri archivo, String mime, String numero) {
         String[] paquetes = { "com.whatsapp", "com.whatsapp.w4b" };
         for (String paquete : paquetes) {
@@ -176,7 +176,7 @@ public class MainActivity extends Activity {
             enviar.setType(mime);
             enviar.setPackage(paquete);
             enviar.putExtra(Intent.EXTRA_STREAM, archivo);
-            enviar.putExtra("jid", numero + "@s.whatsapp.net");
+            if (!numero.isEmpty()) enviar.putExtra("jid", numero + "@s.whatsapp.net");   // vacío: WhatsApp deja escoger el contacto
             enviar.setClipData(ClipData.newRawUri("", archivo));
             enviar.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             try {
@@ -202,7 +202,7 @@ public class MainActivity extends Activity {
             try {
                 if (!paginaConfiable) return false;
                 if (!mimePermitido(mime)) return false;
-                if (numero == null || !numero.matches("[0-9]{11,15}")) return false;
+                if (numero == null || !(numero.isEmpty() || numero.matches("[0-9]{11,15}"))) return false;
                 if (base64 == null || base64.length() > 15 * 1024 * 1024) return false;
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
                 final String nombreSeguro = nombreLimpio(nombre);
