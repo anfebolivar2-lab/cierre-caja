@@ -33,15 +33,16 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      # Si existe el secreto KEYSTORE_BASE64, la firma sale de los secretos del repositorio.
-      # Si no existe, se usa el archivo que ya está en el repositorio (como hasta ahora).
-      - name: Usar firma desde los secretos (si están)
+      # La firma nueva viene de los secretos del repositorio (ver README).
+      - name: Preparar la firma desde los secretos
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/app/cierre.keystore
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Faltan los secretos de la firma (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). Ver README."
+            exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/cierre-nuevo.keystore
 
       - name: Compilar APK
         working-directory: android
