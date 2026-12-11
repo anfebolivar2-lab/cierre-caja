@@ -118,6 +118,17 @@
   .conteo-msg.ok { display: block; background: #16301b; color: var(--verde); }
   .conteo-msg.mal { display: block; background: #3a1a17; color: var(--rojo); }
 
+  table.cuaderno th {
+    text-align: left; font-size: 13px; color: var(--suave); font-weight: 600;
+    padding: 0 0 6px; border-bottom: 1px solid var(--borde);
+  }
+  table.cuaderno th:not(:first-child), table.cuaderno td:not(:first-child) { text-align: right; white-space: nowrap; }
+  table.cuaderno td:nth-child(2) { padding-right: 12px; }
+  table.cuaderno tr.resta td:nth-child(2) { color: var(--rojo); }
+  table.cuaderno tr.final td { font-weight: 800; color: var(--verde); border-bottom: none; }
+  .exportar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .exportar .btn { margin-top: 0; padding: 12px 6px; }
+
   .miniaturas { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
   .miniaturas img {
     width: 64px; height: 64px; object-fit: cover;
@@ -395,6 +406,20 @@
   </section>
 
   <section class="tarjeta">
+    <h2>Tabla para el cuaderno</h2>
+    <table class="cuaderno">
+      <thead><tr><th>Concepto</th><th>Valor</th><th>Queda</th></tr></thead>
+      <tbody id="tablaCuaderno"></tbody>
+    </table>
+    <div class="exportar">
+      <button class="btn btn-secundario" data-formato="imagen">Imagen</button>
+      <button class="btn btn-secundario" data-formato="pdf">PDF</button>
+      <button class="btn btn-secundario" data-formato="excel">Excel</button>
+    </div>
+    <div class="aviso" id="avisoExportar"></div>
+  </section>
+
+  <section class="tarjeta">
     <h2>Transferencias (no están en la caja)</h2>
     <table>
       <tr><td>Tienda</td><td class="info" id="tTienda">$0</td></tr>
@@ -637,8 +662,42 @@ function calcular() {
     }
   }
 
+  const resultado = { base, efectivoDelDia, enCaja, salidas, contado, tiendaEf, voleyEf, futbolEf, tiendaTr, voleyTr, futbolTr };
+  pintarTabla(resultado);
   guardar();
-  return { base, efectivoDelDia, enCaja, salidas, contado, tiendaEf, voleyEf, futbolEf, tiendaTr, voleyTr, futbolTr };
+  return resultado;
+}
+
+// Igual que la tabla del cuaderno: se suma cada venta y se resta lo que no está en la caja
+function filasTabla(c) {
+  const quien = $("entregaA").value.trim() || "Entregado";
+  const pasos = [
+    ["Ventas tienda", c.tiendaEf + c.tiendaTr, 1],
+    ["Transferencia tienda", c.tiendaTr, -1],
+    ["Vóley", c.voleyEf + c.voleyTr, 1],
+    ["Transferencia vóley", c.voleyTr, -1],
+    ["Fútbol", c.futbolEf + c.futbolTr, 1],
+    ["Transferencia fútbol", c.futbolTr, -1],
+    ["Salidas de caja", c.salidas, -1],
+  ];
+
+  let saldo = c.base;
+  const filas = [{ concepto: "Base", valor: c.base, saldo, resta: false }];
+  for (const [concepto, valor, signo] of pasos) {
+    if (!valor) continue;
+    saldo += signo * valor;
+    filas.push({ concepto, valor, saldo, resta: signo < 0 });
+  }
+  saldo -= c.efectivoDelDia;
+  filas.push({ concepto: quien, valor: c.efectivoDelDia, saldo, resta: true, final: true });
+  return filas;
+}
+
+function pintarTabla(c) {
+  $("tablaCuaderno").innerHTML = filasTabla(c).map((f) =>
+    `<tr class="${f.resta ? "resta" : ""}${f.final ? " final" : ""}">
+      <td>${escapar(f.concepto)}</td><td>${(f.resta ? "−" : "") + pesos(f.valor)}</td><td>${pesos(f.saldo)}</td>
+    </tr>`).join("");
 }
 
 function guardar() {
@@ -1156,6 +1215,161 @@ $("verHistorial").addEventListener("click", abrirHistorial);
 $("volverHist").addEventListener("click", () => {
   document.body.classList.remove("en-historial");
   abrirPortada();
+});
+
+// ---------- Exportar la tabla: imagen, PDF y Excel ----------
+function cargarLibreria(url, global) {
+  if (window[global]) return Promise.resolve(window[global]);
+  return new Promise((resolver, rechazar) => {
+    const s = document.createElement("script");
+    s.src = url;
+    s.onload = () => resolver(window[global]);
+    s.onerror = () => rechazar(new Error("No se pudo cargar " + url));
+    document.head.appendChild(s);
+  });
+}
+
+function dibujarTabla() {
+  const c = calcular();
+  const filas = filasTabla(c);
+  const fecha = fechaLegible($("fechaCierre").value);
+
+  const ancho = 900, alto = 190 + filas.length * 64 + 60;
+  const lienzo = document.createElement("canvas");
+  lienzo.width = ancho;
+  lienzo.height = alto;
+  const g = lienzo.getContext("2d");
+
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, ancho, alto);
+  g.fillStyle = "#0f1210";
+  g.font = "bold 44px system-ui, sans-serif";
+  g.fillText("Cierre de caja", 50, 80);
+  g.fillStyle = "#555";
+  g.font = "28px system-ui, sans-serif";
+  g.fillText(fecha.charAt(0).toUpperCase() + fecha.slice(1), 50, 125);
+
+  let y = 190;
+  g.font = "bold 26px system-ui, sans-serif";
+  g.fillStyle = "#777";
+  g.fillText("Concepto", 50, y - 20);
+  g.textAlign = "right";
+  g.fillText("Valor", 640, y - 20);
+  g.fillText("Queda", 850, y - 20);
+  g.textAlign = "left";
+
+  for (const f of filas) {
+    g.strokeStyle = "#e2e2e2";
+    g.beginPath(); g.moveTo(50, y); g.lineTo(850, y); g.stroke();
+    y += 44;
+    g.font = (f.final ? "bold " : "") + "30px system-ui, sans-serif";
+    g.fillStyle = f.final ? "#1e7d10" : "#111";
+    g.fillText(f.concepto, 50, y);
+    g.textAlign = "right";
+    g.fillStyle = f.resta && !f.final ? "#c0392b" : f.final ? "#1e7d10" : "#111";
+    g.fillText((f.resta ? "−" : "") + pesos(f.valor), 640, y);
+    g.fillStyle = f.final ? "#1e7d10" : "#111";
+    g.fillText(pesos(f.saldo), 850, y);
+    g.textAlign = "left";
+    y += 20;
+  }
+  return lienzo;
+}
+
+function nombreArchivo(ext) {
+  return "cierre-" + ($("fechaCierre").value || fechaISO(new Date())) + "." + ext;
+}
+
+function avisoExportar(tipo, texto) {
+  const caja = $("avisoExportar");
+  caja.className = "aviso " + tipo;
+  caja.textContent = texto;
+}
+
+// En el APK se guarda con Android; en el navegador se descarga normal
+function entregarArchivo(nombre, mime, base64) {
+  if (window.AndroidApp) {
+    if (typeof window.AndroidApp.guardarArchivo !== "function") {
+      avisoExportar("error", "Para descargar desde la app, instala el APK nuevo (botón APK Android en la portada).");
+      return;
+    }
+    const ok = window.AndroidApp.guardarArchivo(nombre, mime, base64);
+    if (ok) avisoExportar("info", nombre + " quedó guardado en Descargas.");
+    else avisoExportar("error", "No se pudo guardar el archivo en el celular.");
+    return;
+  }
+
+  const bytes = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  avisoExportar("info", "Descargando " + nombre + ".");
+}
+
+async function exportar(formato) {
+  if (formato === "imagen") {
+    const png = dibujarTabla().toDataURL("image/png").split(",")[1];
+    entregarArchivo(nombreArchivo("png"), "image/png", png);
+    return;
+  }
+
+  if (formato === "pdf") {
+    const lib = await cargarLibreria("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", "jspdf");
+    const lienzo = dibujarTabla();
+    const pdf = new lib.jsPDF({ unit: "pt", format: "letter" });
+    const ancho = pdf.internal.pageSize.getWidth() - 80;
+    pdf.addImage(lienzo.toDataURL("image/jpeg", 0.92), "JPEG", 40, 40, ancho, ancho * lienzo.height / lienzo.width);
+    entregarArchivo(nombreArchivo("pdf"), "application/pdf", pdf.output("datauristring").split(",")[1]);
+    return;
+  }
+
+  if (formato === "excel") {
+    const XLSX = await cargarLibreria("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js", "XLSX");
+    const c = calcular();
+    const filas = filasTabla(c);
+    const datos = [
+      ["Cierre de caja", fechaLegible($("fechaCierre").value)],
+      [],
+      ["Concepto", "Valor", "Queda"],
+      ...filas.map((f) => [f.concepto, f.resta ? -f.valor : f.valor, f.saldo]),
+      [],
+      ["Reservas"],
+      ["Nombre", "Cancha", "Efectivo", "Transferencia"],
+      ...reservas.filter((r) => r.nombre || r.efectivo || r.transf)
+        .map((r) => [r.nombre, r.cancha === "futbol" ? "Fútbol" : "Vóley", r.efectivo, r.transf]),
+    ];
+    const hoja = XLSX.utils.aoa_to_sheet(datos);
+    for (const ref of Object.keys(hoja)) {
+      if (ref[0] !== "!" && typeof hoja[ref].v === "number") hoja[ref].z = '"$"#,##0';
+    }
+    hoja["!cols"] = [{ wch: 24 }, { wch: 14 }, { wch: 14 }, { wch: 14 }];
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, "Cierre");
+    const base64 = XLSX.write(libro, { bookType: "xlsx", type: "base64" });
+    entregarArchivo(nombreArchivo("xlsx"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64);
+  }
+}
+
+document.querySelectorAll(".exportar [data-formato]").forEach((boton) => {
+  boton.addEventListener("click", async () => {
+    const texto = boton.textContent;
+    boton.disabled = true;
+    boton.textContent = "…";
+    try {
+      await exportar(boton.dataset.formato);
+    } catch (e) {
+      console.error(e);
+      avisoExportar("error", "No se pudo crear el archivo. Revisa el internet e inténtalo de nuevo.");
+    } finally {
+      boton.disabled = false;
+      boton.textContent = texto;
+    }
+  });
 });
 
 if (navigator.userAgent.includes("CierreCajaApp")) document.body.classList.add("en-apk");
