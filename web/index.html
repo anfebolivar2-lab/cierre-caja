@@ -226,6 +226,18 @@
     background: none; border: none; color: var(--verde); font-size: 15px;
     padding: 6px 0; cursor: pointer; font-family: inherit;
   }
+  #dialogo {
+    position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;
+    padding: 20px; background: rgba(0, 0, 0, .72);
+  }
+  #dialogo[hidden] { display: none; }
+  .dialogo-caja {
+    width: min(100%, 440px); padding: 20px; background: var(--tarjeta);
+    border: 1px solid var(--borde); border-radius: 16px; box-shadow: 0 16px 48px rgba(0,0,0,.45);
+  }
+  #dialogoTexto { margin: 0 0 18px; line-height: 1.5; }
+  .dialogo-botones { display: flex; flex-direction: column-reverse; gap: 8px; }
+  .dialogo-botones .btn { margin: 0; }
 </style>
 </head>
 <body>
@@ -463,9 +475,43 @@
   </div>
 </section>
 
+<div id="dialogo" hidden>
+  <div class="dialogo-caja" role="dialog" aria-modal="true" aria-labelledby="dialogoTexto">
+    <p id="dialogoTexto"></p>
+    <div class="dialogo-botones">
+      <button class="btn btn-secundario" id="dialogoNo" type="button">Cancelar</button>
+      <button class="btn btn-leer" id="dialogoSi" type="button">Sí, continuar</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const CLAVE = "cierre-caja-tokala";
+
+function confirmar(texto, textoSi = "Sí, continuar", textoNo = "Cancelar") {
+  return new Promise((resolver) => {
+    const dialogo = $("dialogo");
+    const cerrar = (respuesta) => {
+      dialogo.hidden = true;
+      dialogo.removeEventListener("click", alFondo);
+      $("dialogoSi").removeEventListener("click", alSi);
+      $("dialogoNo").removeEventListener("click", alNo);
+      resolver(respuesta);
+    };
+    const alFondo = (e) => { if (e.target === dialogo) cerrar(false); };
+    const alSi = () => cerrar(true);
+    const alNo = () => cerrar(false);
+    $("dialogoTexto").textContent = texto;
+    $("dialogoSi").textContent = textoSi;
+    $("dialogoNo").textContent = textoNo;
+    dialogo.addEventListener("click", alFondo);
+    $("dialogoSi").addEventListener("click", alSi);
+    $("dialogoNo").addEventListener("click", alNo);
+    dialogo.hidden = false;
+    $("dialogoSi").focus();
+  });
+}
 
 let reservas = [];
 
@@ -701,7 +747,12 @@ function pintarTabla(c) {
 }
 
 function guardar() {
-  const datos = {
+  const datos = datosFormulario();
+  try { localStorage.setItem(CLAVE, JSON.stringify(datos)); } catch (e) {}
+}
+
+function datosFormulario() {
+  return {
     base: $("base").value,
     tiendaEfectivo: $("tiendaEfectivo").value,
     tiendaTransf: $("tiendaTransf").value,
@@ -711,7 +762,20 @@ function guardar() {
     reservas,
     gastos,
   };
-  try { localStorage.setItem(CLAVE, JSON.stringify(datos)); } catch (e) {}
+}
+
+function formularioTieneDatos() {
+  return Boolean(
+    $("tiendaEfectivo").value.trim() || $("tiendaTransf").value.trim() || $("conteo").value.trim() ||
+    reservas.some((r) => String(r.nombre || "").trim() || r.efectivo || r.transf) ||
+    gastos.some((g) => g.valor)
+  );
+}
+
+function respaldarFormulario() {
+  try {
+    localStorage.setItem("cierre-caja-respaldo-formulario", JSON.stringify({ ...datosFormulario(), copiadoEn: new Date().toISOString() }));
+  } catch (e) {}
 }
 
 function cargar() {
@@ -818,14 +882,15 @@ $("entrar").addEventListener("click", abrirApp);
 $("entrarArriba").addEventListener("click", abrirApp);
 $("verUltimo").addEventListener("click", abrirApp);
 $("volver").addEventListener("click", abrirPortada);
-$("diaNuevoPortada").addEventListener("click", () => {
-  limpiarDia();
-  abrirApp();
+$("diaNuevoPortada").addEventListener("click", async () => {
+  if (await limpiarDia()) abrirApp();
 });
 
 $("nuevoDia").addEventListener("click", limpiarDia);
 
-function limpiarDia() {
+async function limpiarDia() {
+  if (formularioTieneDatos() && !await confirmar("Vas a empezar un día nuevo y se borra lo que escribiste hoy (ventas, reservas y gastos). La base se conserva. ¿Seguir?", "Sí, empezar día nuevo")) return false;
+  respaldarFormulario();
   const base = $("base").value;
   $("tiendaEfectivo").value = "";
   $("tiendaTransf").value = "";
@@ -838,6 +903,7 @@ function limpiarDia() {
   pintarGastos();
   calcular();
   $("avisoGuardar").className = "aviso";
+  return true;
 }
 
 $("fecha").textContent = new Date().toLocaleDateString("es-CO", {
@@ -1120,7 +1186,28 @@ $("guardarCierre").addEventListener("click", async () => {
 
   try {
     const { db, fs } = await firestore();
-    await fs.setDoc(fs.doc(db, "cierres", cierre.fecha), { ...doc, guardado: fs.serverTimestamp() });
+    const referencia = fs.doc(db, "cierres", cierre.fecha);
+    const snap = await fs.getDoc(referencia);
+    if (snap.exists()) {
+      const datosNube = snap.data();
+      if (datosNube.guardado && typeof datosNube.guardado.toMillis === "function") {
+        datosNube.guardado = datosNube.guardado.toMillis();
+      }
+      try {
+        const respaldos = JSON.parse(localStorage.getItem("cierre-caja-respaldo-nube")) || {};
+        respaldos[cierre.fecha] = { copiadoEn: new Date().toISOString(), datos: datosNube };
+        localStorage.setItem("cierre-caja-respaldo-nube", JSON.stringify(respaldos));
+      } catch (e) {}
+      const reemplazar = await confirmar(
+        "Ya hay un cierre guardado del " + fechaLegible(cierre.fecha) + " en la base de datos (entregado " + pesos(Number(datosNube.entregar) || 0) + "). Si sigues, se reemplaza por el que tienes ahora (entregar " + pesos(cierre.entregar) + "). Se guarda una copia del anterior en este celular. ¿Reemplazarlo?",
+        "Sí, reemplazar"
+      );
+      if (!reemplazar) {
+        avisoGuardar("info", "No se subió. El cierre de la nube se dejó como estaba.");
+        return;
+      }
+    }
+    await fs.setDoc(referencia, { ...doc, guardado: fs.serverTimestamp() });
     guardarLocal(cierre, false);
     avisoGuardar("info", "Cierre del " + fechaLegible(cierre.fecha) + " guardado en la base de datos.");
   } catch (e) {
@@ -1209,11 +1296,13 @@ function pintarHistorial() {
   $("mesVendido").textContent = "Vendido " + pesos(mesV);
 }
 
-$("listaHist").addEventListener("click", (e) => {
+$("listaHist").addEventListener("click", async (e) => {
   const boton = e.target.closest(".dia");
   if (!boton) return;
   const c = cierresHist[boton.dataset.fecha];
   if (!c) return;
+  if (formularioTieneDatos() && !await confirmar("Abrir este cierre reemplaza lo que tienes escrito ahora. ¿Seguir?", "Sí, abrir ese cierre")) return;
+  respaldarFormulario();
 
   $("fechaCierre").value = c.fecha;
   $("base").value = (Number(c.base) || 0).toLocaleString("es-CO");
