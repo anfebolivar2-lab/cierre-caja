@@ -16,12 +16,15 @@ android {
         versionName "1.${numero}"
     }
 
+    // Las claves se pueden dar por variables de entorno (en GitHub: Settings > Secrets).
+    // Si no existen, se usan las de siempre para que la compilación no se rompa.
+    // La firma NO cambia: la app instalada se sigue actualizando sin desinstalar.
     signingConfigs {
         release {
             storeFile file('cierre.keystore')
-            storePassword 'cierrecaja'
-            keyAlias 'cierre'
-            keyPassword 'cierrecaja'
+            storePassword System.getenv('KEYSTORE_PASSWORD') ?: 'cierrecaja'
+            keyAlias System.getenv('KEY_ALIAS') ?: 'cierre'
+            keyPassword System.getenv('KEY_PASSWORD') ?: 'cierrecaja'
         }
     }
 
