@@ -1002,14 +1002,14 @@ function comprimirFoto(archivo) {
     const img = new Image();
     const url = URL.createObjectURL(archivo);
     img.onload = () => {
-      const max = 1600;
+      const max = 1400;
       const escala = Math.min(1, max / Math.max(img.width, img.height));
       const lienzo = document.createElement("canvas");
       lienzo.width = Math.round(img.width * escala);
       lienzo.height = Math.round(img.height * escala);
       lienzo.getContext("2d").drawImage(img, 0, 0, lienzo.width, lienzo.height);
       URL.revokeObjectURL(url);
-      resolver(lienzo.toDataURL("image/jpeg", 0.85).split(",")[1]);
+      resolver(lienzo.toDataURL("image/jpeg", 0.8).split(",")[1]);
     };
     img.onerror = () => rechazar(new Error("No se pudo abrir una de las fotos"));
     img.src = url;
@@ -1052,10 +1052,17 @@ async function pedirLectura(partes) {
   const errores = [];
 
   for (const nombre of MODELOS) {
-    const modelo = getGenerativeModel(ai, {
+    const crear = (rapido) => getGenerativeModel(ai, {
       model: nombre,
-      generationConfig: { responseMimeType: "application/json", temperature: 0 },
+      generationConfig: {
+        responseMimeType: "application/json",
+        temperature: 0,
+        ...(rapido ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      },
     });
+    // Primero sin "pensar" (mucho más rápido); si este modelo no lo acepta, se usa normal
+    let rapido = true;
+    let modelo = crear(true);
 
     // Si Google está saturado, se espera un poco y se reintenta antes de pasar al siguiente modelo
     for (let intento = 0; intento < 3; intento++) {
@@ -1064,6 +1071,12 @@ async function pedirLectura(partes) {
         return leerJson(resultado.response.text());
       } catch (e) {
         const msg = String((e && e.message) || e);
+        if (rapido && /thinking/i.test(msg)) {
+          rapido = false;
+          modelo = crear(false);
+          intento--;
+          continue;
+        }
         errores.push(nombre + ": " + msg);
         const saturado = /overloaded|UNAVAILABLE|\b503\b|try again later/i.test(msg);
         const noExiste = /not found|\b404\b/i.test(msg);
@@ -1137,13 +1150,14 @@ $("leerFotos").addEventListener("click", async () => {
   if (!fotosElegidas.length) return;
   boton.disabled = true;
   boton.textContent = "Leyendo fotos…";
-  aviso("info", "Leyendo " + fotosElegidas.length + " foto(s), espera unos segundos…");
+  const inicio = Date.now();
+  const textoEspera = "Leyendo " + fotosElegidas.length + " foto(s), espera unos segundos…";
+  aviso("info", textoEspera);
+  const reloj = setInterval(() => aviso("info", textoEspera + " (" + Math.round((Date.now() - inicio) / 1000) + " s)"), 1000);
 
   try {
-    const partes = [];
-    for (const f of fotosElegidas) {
-      partes.push({ inlineData: { mimeType: "image/jpeg", data: await comprimirFoto(f) } });
-    }
+    const datosFotos = await Promise.all(fotosElegidas.map((f) => comprimirFoto(f)));
+    const partes = datosFotos.map((data) => ({ inlineData: { mimeType: "image/jpeg", data } }));
     const datos = await pedirLectura(partes);
     aplicarLectura(datos);
   } catch (e) {
@@ -1160,6 +1174,7 @@ $("leerFotos").addEventListener("click", async () => {
     aviso("error", "No se pudieron leer las fotos. " + escapar(pista) +
       '<br><small style="opacity:.8">Detalle: ' + escapar(detalle) + "</small>");
   } finally {
+    clearInterval(reloj);
     boton.disabled = false;
     boton.textContent = "Leer fotos y calcular";
   }
