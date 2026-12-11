@@ -163,6 +163,23 @@
   .dia .valor { margin-left: auto; text-align: right; white-space: nowrap; }
   .dia .valor b { color: var(--verde); text-transform: none; }
   .vacio { color: var(--suave); text-align: center; padding: 30px 10px; }
+  .calendario { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px; padding: 14px; margin: 14px 0; }
+  .cal-mes { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .cal-mes h2 { margin: 0; font-size: 17px; }
+  .cal-flecha { min-width: 44px; min-height: 44px; border: 1px solid var(--borde); border-radius: 10px; background: #232825; color: var(--texto); font-size: 25px; cursor: pointer; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; }
+  .cal-enc { color: var(--suave); font-size: 13px; padding: 4px 0; }
+  .cal-dia { position: relative; min-height: 44px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--texto); font: inherit; cursor: pointer; }
+  .cal-dia:disabled { cursor: default; }
+  .cal-dia.hoy { border-color: var(--verde); }
+  .cal-dia.elegido { background: var(--verde); color: #0b1a0c; font-weight: 700; }
+  .cal-dia.tiene-cierre::after { content: ""; position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--verde); bottom: 4px; left: calc(50% - 3px); }
+  .cal-dia.elegido.tiene-cierre::after { background: #0b1a0c; }
+  .ver-dia { margin-bottom: 14px; }
+  .ver-dia h2 { color: var(--texto); font-size: 18px; letter-spacing: 0; text-transform: none; }
+  .ver-dia h3 { font-size: 15px; margin: 14px 0 6px; }
+  .ver-dia p { margin: 6px 0; }
+  .ver-dia ul { margin: 5px 0; padding-left: 20px; }
   #guardarCierre { margin-top: 4px; }
 
   /* Portada */
@@ -473,6 +490,8 @@
       <div class="resumen"><small id="mesNombre">Este mes</small><b id="mesEntregado">$0</b><span id="mesVendido">Vendido $0</span></div>
     </div>
     <div class="aviso" id="avisoHist"></div>
+    <div class="calendario" id="calendarioHist"></div>
+    <section class="tarjeta ver-dia" id="panelVerDia" hidden aria-live="polite"></section>
     <div id="listaHist"></div>
   </div>
 </section>
@@ -1278,6 +1297,100 @@ function desdeNube(d) {
 }
 
 let cierresHist = {};
+const hoyCalendario = new Date();
+let mesCalendario = new Date(hoyCalendario.getFullYear(), hoyCalendario.getMonth(), 1);
+let diaElegidoHist = fechaISO(hoyCalendario);
+let busquedaDia = 0;
+
+function pintarCalendario() {
+  const caja = $("calendarioHist");
+  const titulo = mesCalendario.toLocaleDateString("es-CO", { month: "long", year: "numeric" }).replace(/^./, (l) => l.toUpperCase());
+  const primero = new Date(mesCalendario.getFullYear(), mesCalendario.getMonth(), 1);
+  const desplazamiento = (primero.getDay() + 6) % 7;
+  const dias = new Date(mesCalendario.getFullYear(), mesCalendario.getMonth() + 1, 0).getDate();
+  const hoy = fechaISO(new Date());
+  let celdas = "";
+  ["L", "M", "M", "J", "V", "S", "D"].forEach((letra) => { celdas += `<div class="cal-enc" aria-hidden="true">${letra}</div>`; });
+  for (let i = 0; i < desplazamiento; i++) celdas += '<div aria-hidden="true"></div>';
+  for (let n = 1; n <= dias; n++) {
+    const fecha = fechaISO(new Date(mesCalendario.getFullYear(), mesCalendario.getMonth(), n));
+    const clases = ["cal-dia", fecha === hoy ? "hoy" : "", fecha === diaElegidoHist ? "elegido" : "", cierresHist[fecha] ? "tiene-cierre" : ""].filter(Boolean).join(" ");
+    celdas += `<button type="button" class="${clases}" data-cal-fecha="${fecha}" aria-label="${escapar(fechaLegible(fecha))}" aria-pressed="${fecha === diaElegidoHist}">${n}</button>`;
+  }
+  caja.innerHTML = `<div class="cal-mes"><button type="button" class="cal-flecha" data-mes="-1" aria-label="Mes anterior">‹</button><h2>${escapar(titulo)}</h2><button type="button" class="cal-flecha" data-mes="1" aria-label="Mes siguiente">›</button></div><div class="cal-grid">${celdas}</div>`;
+}
+
+function mostrarPanelDia(fecha, texto = "") {
+  const panel = $("panelVerDia");
+  panel.hidden = false;
+  if (texto) {
+    panel.innerHTML = `<h2>Ver día</h2><p>${escapar(texto)}</p><button type="button" class="btn btn-secundario" data-cerrar-dia>Cerrar</button>`;
+    return;
+  }
+  const c = cierresHist[fecha];
+  if (!c) {
+    panel.innerHTML = `<h2>Ver día</h2><p>${escapar(fechaLegible(fecha))}</p><p>No hay cierre guardado de ese día.</p><button type="button" class="btn btn-secundario" data-cerrar-dia>Cerrar</button>`;
+    return;
+  }
+  const reservasDia = Array.isArray(c.reservas) ? c.reservas : [];
+  const gastosDia = Array.isArray(c.gastos) ? c.gastos : [];
+  const totalCanchas = reservasDia.reduce((s, r) => s + (Number(r.efectivo) || 0) + (Number(r.transf) || 0), 0);
+  const filasReservas = reservasDia.length ? reservasDia.map((r) => `<li>${escapar(r.nombre || "Sin nombre")} · ${escapar(r.cancha || "Cancha")} · efectivo ${pesos(Number(r.efectivo) || 0)} · transf. ${pesos(Number(r.transf) || 0)}</li>`).join("") : "<li>Sin reservas</li>";
+  const filasGastos = gastosDia.length ? gastosDia.map((g) => `<li>${escapar(g.concepto || "Sin concepto")} · ${pesos(Number(g.valor) || 0)}</li>`).join("") : "<li>Sin gastos</li>";
+  const contado = c.conteo == null ? "No registrado" : pesos(Number(c.conteo) || 0);
+  const diferencia = c.conteo == null ? "" : Number(c.conteo) - (Number(c.enCaja) || 0);
+  const estado = c.conteo == null ? "Sin conteo" : diferencia === 0 ? "Cuadró" : diferencia > 0 ? "Sobraron " + pesos(diferencia) : "Faltaron " + pesos(-diferencia);
+  panel.innerHTML = `<h2>Ver día</h2><p><b>${escapar(fechaLegible(fecha))}</b></p>
+    <h3>Ventas de la tienda</h3><p>Efectivo: ${pesos(Number(c.tiendaEfectivo) || 0)} · Transferencia: ${pesos(Number(c.tiendaTransf) || 0)}</p>
+    <h3>Reservas</h3><ul>${filasReservas}</ul><p>Total de canchas: ${pesos(totalCanchas)}</p>
+    <h3>Gastos</h3><ul>${filasGastos}</ul>
+    <p>Base: ${pesos(Number(c.base) || 0)}</p><p>Total vendido: ${pesos(Number(c.totalVendido) || 0)}</p>
+    <p>Efectivo a entregar: ${pesos(Number(c.entregar) || 0)} · a ${escapar(c.entregaA || "No indicado")}</p>
+    <p>Efectivo que debe quedar en caja: ${pesos(Number(c.enCaja) || 0)}</p>
+    <p>Lo contado: ${contado} · ${escapar(estado)}</p>
+    <button type="button" class="btn btn-secundario" data-editar-fecha="${escapar(fecha)}">Editar este día</button>
+    <button type="button" class="btn btn-secundario" data-cerrar-dia>Cerrar</button>`;
+}
+
+async function elegirDiaHist(fecha) {
+  diaElegidoHist = fecha;
+  pintarCalendario();
+  const intento = ++busquedaDia;
+  if (cierresHist[fecha]) { mostrarPanelDia(fecha); return; }
+  mostrarPanelDia(fecha, "Buscando…");
+  try {
+    const { db, fs } = await firestore();
+    const snap = await fs.getDoc(fs.doc(db, "cierres", fecha));
+    if (intento !== busquedaDia) return;
+    if (snap.exists()) {
+      if (!(cierresHist[fecha] && cierresHist[fecha].pendiente)) cierresHist[fecha] = { ...desdeNube(snap.data()), fecha, enNube: true };
+      pintarHistorial();
+      mostrarPanelDia(fecha);
+    } else mostrarPanelDia(fecha);
+  } catch (e) {
+    console.error(e);
+    if (intento !== busquedaDia) return;
+    $("avisoHist").className = "aviso error";
+    $("avisoHist").textContent = "No se pudo conectar; se muestran solo los cierres de este celular";
+    mostrarPanelDia(fecha);
+  }
+}
+
+$("calendarioHist").addEventListener("click", (e) => {
+  const mes = e.target.closest("[data-mes]");
+  if (mes) {
+    mesCalendario.setMonth(mesCalendario.getMonth() + Number(mes.dataset.mes));
+    pintarCalendario();
+    return;
+  }
+  const dia = e.target.closest("[data-cal-fecha]");
+  if (dia) elegirDiaHist(dia.dataset.calFecha);
+});
+$("panelVerDia").addEventListener("click", (e) => {
+  if (e.target.closest("[data-cerrar-dia]")) { $("panelVerDia").hidden = true; return; }
+  const editar = e.target.closest("[data-editar-fecha]");
+  if (editar) abrirCierreParaEditar(editar.dataset.editarFecha);
+});
 
 async function abrirHistorial() {
   document.body.classList.remove("en-app");
@@ -1309,6 +1422,7 @@ async function abrirHistorial() {
 }
 
 function pintarHistorial() {
+  pintarCalendario();
   const fechas = Object.keys(cierresHist).sort().reverse();
   const lista = $("listaHist");
 
@@ -1319,7 +1433,7 @@ function pintarHistorial() {
       const c = cierresHist[f];
       const dif = c.conteo == null ? "" : c.conteo - c.enCaja;
       const estado = dif === "" ? "" : dif === 0 ? " · cuadró" : dif > 0 ? " · sobraron " + pesos(dif) : " · faltaron " + pesos(-dif);
-      return `<button class="dia" data-fecha="${escapar(f)}">
+      return `<button class="dia" data-fecha="${escapar(f)}" aria-label="Abrir cierre del ${escapar(fechaLegible(f))}">
         <div><b>${escapar(fechaLegible(f))}</b><span>Vendido ${pesos(Number(c.totalVendido) || 0)}${escapar(estado)}${c.enNube ? "" : " · solo en este celular"}</span></div>
         <div class="valor"><span>Entregado</span><b>${pesos(Number(c.entregar) || 0)}</b></div>
       </button>`;
@@ -1344,10 +1458,8 @@ function pintarHistorial() {
   $("mesVendido").textContent = "Vendido " + pesos(mesV);
 }
 
-$("listaHist").addEventListener("click", async (e) => {
-  const boton = e.target.closest(".dia");
-  if (!boton) return;
-  const c = cierresHist[boton.dataset.fecha];
+async function abrirCierreParaEditar(fecha) {
+  const c = cierresHist[fecha];
   if (!c) return;
   if (formularioTieneDatos() && !await confirmar("Abrir este cierre reemplaza lo que tienes escrito ahora. ¿Seguir?", "Sí, abrir ese cierre")) return;
   respaldarFormulario();
@@ -1373,6 +1485,11 @@ $("listaHist").addEventListener("click", async (e) => {
 
   document.body.classList.remove("en-historial");
   abrirApp();
+}
+
+$("listaHist").addEventListener("click", (e) => {
+  const boton = e.target.closest(".dia");
+  if (boton) abrirCierreParaEditar(boton.dataset.fecha);
 });
 
 $("verHistorial").addEventListener("click", abrirHistorial);
