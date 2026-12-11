@@ -855,7 +855,8 @@ const firebaseConfig = {
   measurementId: "G-1TBK3KW40Q",
 };
 const FIREBASE_SDK = "https://www.gstatic.com/firebasejs/13.5.0/";
-const MODELOS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+// "latest" siempre apunta al modelo Flash vigente; los otros quedan de respaldo
+const MODELOS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash"];
 
 const INSTRUCCIONES = `Eres el asistente de cierre de caja de una tienda con canchas de vóley y fútbol en Colombia.
 Te llegan varias fotos del mismo día: puede haber pantallazos del sistema de la tienda y hojas de cuaderno escritas a mano con las reservas.
@@ -934,22 +935,35 @@ async function pedirLectura(partes) {
   const { getAI, getGenerativeModel, GoogleAIBackend } = await import(FIREBASE_SDK + "firebase-ai.js");
   const ai = getAI(app, { backend: new GoogleAIBackend() });
 
-  let ultimoError;
+  const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+  const errores = [];
+
   for (const nombre of MODELOS) {
-    try {
-      const modelo = getGenerativeModel(ai, {
-        model: nombre,
-        generationConfig: { responseMimeType: "application/json", temperature: 0 },
-      });
-      const resultado = await modelo.generateContent([INSTRUCCIONES, ...partes]);
-      return leerJson(resultado.response.text());
-    } catch (e) {
-      ultimoError = e;
-      // Solo vale la pena probar otro modelo si este no existe
-      if (!/not found|404/i.test(String(e && e.message))) throw e;
+    const modelo = getGenerativeModel(ai, {
+      model: nombre,
+      generationConfig: { responseMimeType: "application/json", temperature: 0 },
+    });
+
+    // Si Google está saturado, se espera un poco y se reintenta antes de pasar al siguiente modelo
+    for (let intento = 0; intento < 3; intento++) {
+      try {
+        const resultado = await modelo.generateContent([INSTRUCCIONES, ...partes]);
+        return leerJson(resultado.response.text());
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        errores.push(nombre + ": " + msg);
+        const saturado = /overloaded|UNAVAILABLE|\b503\b|try again later/i.test(msg);
+        const noExiste = /not found|\b404\b/i.test(msg);
+        if (saturado && intento < 2) {
+          await esperar(3000 * (intento + 1));
+          continue;
+        }
+        if (saturado || noExiste) break;
+        throw e;
+      }
     }
   }
-  throw ultimoError;
+  throw new Error(errores[errores.length - 1] || "Sin respuesta de Gemini");
 }
 
 function aplicarLectura(datos) {
@@ -1025,10 +1039,11 @@ $("leerFotos").addEventListener("click", async () => {
     let pista = "";
     if (!navigator.onLine) pista = "Parece que no hay conexión.";
     else if (/App Check/i.test(detalle)) pista = "En Firebase, App Check está bloqueando a AI Logic: hay que quitarle la aplicación obligatoria.";
-    else if (/API has not been used|SERVICE_DISABLED|firebasevertexai|not enabled/i.test(detalle)) pista = "Falta activar AI Logic (Gemini Developer API) en Firebase.";
-    else if (/not found|404/i.test(detalle)) pista = "El modelo de Gemini no está disponible.";
-    else if (/quota|429|RESOURCE_EXHAUSTED/i.test(detalle)) pista = "Se pasó el límite gratis de hoy; intenta más tarde.";
-    else if (/API key|403|PERMISSION_DENIED|referer/i.test(detalle)) pista = "Firebase no le dio permiso a la app.";
+    else if (/overloaded|UNAVAILABLE|\b503\b/i.test(detalle)) pista = "Los servidores de Gemini están saturados en este momento. Espera unos minutos y vuelve a intentar.";
+    else if (/quota|RESOURCE_EXHAUSTED|\b429\b/i.test(detalle)) pista = "Se pasó el límite gratis de hoy; intenta más tarde.";
+    else if (/API has not been used|SERVICE_DISABLED|not enabled/i.test(detalle)) pista = "Falta activar AI Logic (Gemini Developer API) en Firebase.";
+    else if (/not found|\b404\b/i.test(detalle)) pista = "El modelo de Gemini no está disponible.";
+    else if (/API key|\b403\b|PERMISSION_DENIED|referer/i.test(detalle)) pista = "Firebase no le dio permiso a la app.";
     aviso("error", "No se pudieron leer las fotos. " + escapar(pista) +
       '<br><small style="opacity:.8">Detalle: ' + escapar(detalle) + "</small>");
   } finally {
