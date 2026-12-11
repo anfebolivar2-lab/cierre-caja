@@ -265,6 +265,14 @@
     border: 1px solid var(--borde); border-radius: 16px; box-shadow: 0 16px 48px rgba(0,0,0,.45);
   }
   #dialogoTexto { margin: 0 0 18px; line-height: 1.5; }
+  #dialogoSesion[hidden] { display: none; }
+  #dialogoSesion { position: fixed; inset: 0; z-index: 1001; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.72); }
+  .sesion-form { display: grid; gap: 12px; }
+  .sesion-form label { display: grid; gap: 5px; }
+  .sesion-form input { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 10px; border: 1px solid var(--borde); background: var(--fondo); color: var(--texto); font: inherit; }
+  #sesionError { min-height: 1.4em; color: #ff8b80; margin: 0; }
+  .barra-sesion { display:flex; justify-content:flex-end; align-items:center; gap:12px; padding: 0 16px; color:var(--suave); font-size:14px; }
+  .barra-sesion button { background:none; border:0; color:var(--verde); font:inherit; text-decoration:underline; cursor:pointer; }
   .dialogo-botones { display: flex; flex-direction: column-reverse; gap: 8px; }
   .dialogo-botones .btn { margin: 0; }
 </style>
@@ -322,6 +330,7 @@
       <div class="hero-abajo">
         <h2>Bienvenido</h2>
         <p>Cuadra la caja del día sin perderte en las cuentas.</p>
+        <div class="barra-sesion" id="barraSesion"><button type="button" id="iniciarSesion">Iniciar sesión</button></div>
         <div class="recibio-campo">
           <label for="recibioPor">Recibe hoy</label>
           <input id="recibioPor" type="text" maxlength="40" autocomplete="off" placeholder="Escribe tu nombre">
@@ -519,6 +528,18 @@
       <button class="btn btn-secundario" id="dialogoNo" type="button">Cancelar</button>
       <button class="btn btn-leer" id="dialogoSi" type="button">Sí, continuar</button>
     </div>
+  </div>
+</div>
+
+<div id="dialogoSesion" hidden>
+  <div class="dialogo-caja" role="dialog" aria-modal="true" aria-labelledby="tituloSesion">
+    <h2 id="tituloSesion">Iniciar sesión</h2>
+    <form class="sesion-form" id="formSesion">
+      <label>Correo<input id="sesionCorreo" type="email" autocomplete="username" required></label>
+      <label>Contraseña<input id="sesionClave" type="password" autocomplete="current-password" required></label>
+      <p id="sesionError" role="status"></p>
+      <div class="dialogo-botones"><button class="btn btn-secundario" id="cancelarSesion" type="button">Cancelar</button><button class="btn btn-leer" id="entrarSesion" type="submit">Entrar</button></div>
+    </form>
   </div>
 </div>
 
@@ -1183,11 +1204,101 @@ function guardarLocal(cierre, pendiente = true) {
   try { localStorage.setItem(CLAVE_HIST, JSON.stringify(hist)); } catch (e) {}
 }
 
-async function firestore() {
+let autenticacionPromesa;
+function autenticacion() {
+  if (!autenticacionPromesa) autenticacionPromesa = (async () => {
+    const app = await obtenerApp();
+    const mod = await import(FIREBASE_SDK + "firebase-auth.js");
+    return { auth: mod.getAuth(app), mod };
+  })();
+  return autenticacionPromesa;
+}
+
+let pedirSesionPromesa;
+function pedirSesion() {
+  if (pedirSesionPromesa) return pedirSesionPromesa;
+  pedirSesionPromesa = new Promise((resolver) => {
+    const modal = $("dialogoSesion"), form = $("formSesion"), boton = $("entrarSesion");
+    const terminar = (resultado) => {
+      modal.hidden = true;
+      form.removeEventListener("submit", enviar);
+      $("cancelarSesion").removeEventListener("click", cancelar);
+      modal.removeEventListener("click", fondo);
+      $("sesionClave").value = "";
+      pedirSesionPromesa = null;
+      resolver(resultado);
+    };
+    const cancelar = () => terminar(false);
+    const fondo = (e) => { if (e.target === modal) cancelar(); };
+    const enviar = async (e) => {
+      e.preventDefault();
+      boton.disabled = true;
+      $("sesionError").textContent = "";
+      try {
+        const { auth, mod } = await autenticacion();
+        await mod.signInWithEmailAndPassword(auth, $("sesionCorreo").value.trim(), $("sesionClave").value);
+        terminar(true);
+      } catch (err) {
+        const codigo = err && err.code;
+        $("sesionError").textContent = ["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found", "auth/invalid-email"].includes(codigo)
+          ? "Correo o contraseña incorrectos."
+          : codigo === "auth/too-many-requests" ? "Demasiados intentos. Espera unos minutos."
+          : codigo === "auth/network-request-failed" ? "Sin conexión. Revisa el internet."
+          : "No se pudo iniciar sesión.";
+      } finally { boton.disabled = false; }
+    };
+    form.addEventListener("submit", enviar);
+    $("cancelarSesion").addEventListener("click", cancelar);
+    modal.addEventListener("click", fondo);
+    $("sesionError").textContent = "";
+    modal.hidden = false;
+    $("sesionCorreo").focus();
+  });
+  return pedirSesionPromesa;
+}
+$("iniciarSesion").addEventListener("click", () => pedirSesion());
+
+async function esperarSesion(auth) {
+  if (auth.authStateReady) { await auth.authStateReady(); return auth.currentUser; }
+  const { mod } = await autenticacion();
+  return new Promise((resolver) => {
+    const quitar = mod.onAuthStateChanged(auth, (usuario) => { quitar(); resolver(usuario); });
+  });
+}
+
+async function firestore({ interactivo = false } = {}) {
+  const { auth } = await autenticacion();
+  let usuario = await esperarSesion(auth);
+  if (!usuario && interactivo) {
+    if (!await pedirSesion()) { const e = new Error("Se requiere iniciar sesión"); e.code = "sin-sesion"; throw e; }
+    usuario = auth.currentUser;
+  }
+  if (!usuario) { const e = new Error("Se requiere iniciar sesión"); e.code = "sin-sesion"; throw e; }
   const app = await obtenerApp();
   const fs = await import(FIREBASE_SDK + "firebase-firestore.js");
   return { db: fs.getFirestore(app), fs };
 }
+
+// La pantalla inicial no espera a que cargue Auth ni a que haya internet.
+(async () => {
+  try {
+    const { auth, mod } = await autenticacion();
+    mod.onAuthStateChanged(auth, (usuario) => {
+      const barra = $("barraSesion");
+      barra.replaceChildren();
+      if (usuario) {
+        const texto = document.createElement("span"); texto.textContent = "Sesión: " + usuario.email;
+        const salir = document.createElement("button"); salir.type = "button"; salir.textContent = "Cerrar sesión";
+        salir.addEventListener("click", async () => { try { await mod.signOut(auth); } catch (e) {} });
+        barra.append(texto, salir);
+      } else {
+        const entrar = document.createElement("button"); entrar.type = "button"; entrar.textContent = "Iniciar sesión";
+        entrar.addEventListener("click", () => pedirSesion()); barra.append(entrar);
+      }
+      if (usuario && fechaValida($("fechaCierre").value) && formularioTieneDatos()) cambioUsuario();
+    });
+  } catch (e) {}
+})();
 
 function cierreActual() {
   const c = calcular();
@@ -1257,7 +1368,7 @@ async function subirCierre({ automatico = false } = {}) {
   if (!automatico) { boton.disabled = true; boton.textContent = "Guardando…"; }
 
   try {
-    const { db, fs } = await firestore();
+    const { db, fs } = await firestore({ interactivo: !automatico });
     const referencia = fs.doc(db, "cierres", cierre.fecha);
     const snap = await fs.getDoc(referencia);
     if (snap.exists()) {
@@ -1299,7 +1410,11 @@ async function subirCierre({ automatico = false } = {}) {
     } else avisoGuardar("info", "Cierre del " + fechaLegible(cierre.fecha) + " guardado en la base de datos.");
   } catch (e) {
     console.error(e);
-    if (automatico) { avisoGuardar("error", "Sin internet: queda guardado en este celular y se subirá solo cuando vuelva la conexión."); autoOnlineRegistrado = true; }
+    if (e && e.code === "sin-sesion") {
+      if (automatico) avisoGuardar("info", "Para guardar en la base de datos, inicia sesión (toca 'Iniciar sesión' arriba). Mientras tanto queda guardado en este celular.");
+      else avisoGuardar("info", "No se subió: hace falta iniciar sesión. Quedó guardado en este celular.");
+    }
+    else if (automatico) { avisoGuardar("error", "Sin internet: queda guardado en este celular y se subirá solo cuando vuelva la conexión."); autoOnlineRegistrado = true; }
     else avisoGuardar("error", "Quedó guardado en este celular, pero no se pudo subir a la base de datos. Revisa el internet y vuelve a tocar Guardar.");
   } finally {
     if (!automatico) { boton.disabled = false; boton.textContent = "Guardar cierre"; }
@@ -1384,7 +1499,7 @@ async function elegirDiaHist(fecha) {
   if (cierresHist[fecha]) { mostrarPanelDia(fecha); return; }
   mostrarPanelDia(fecha, "Buscando…");
   try {
-    const { db, fs } = await firestore();
+    const { db, fs } = await firestore({ interactivo: true });
     const snap = await fs.getDoc(fs.doc(db, "cierres", fecha));
     if (intento !== busquedaDia) return;
     if (snap.exists()) {
@@ -1395,9 +1510,15 @@ async function elegirDiaHist(fecha) {
   } catch (e) {
     console.error(e);
     if (intento !== busquedaDia) return;
-    $("avisoHist").className = "aviso error";
-    $("avisoHist").textContent = "No se pudo conectar; se muestran solo los cierres de este celular";
-    mostrarPanelDia(fecha);
+    if (e && e.code === "sin-sesion") {
+      $("avisoHist").className = "aviso info";
+      $("avisoHist").textContent = "Inicia sesión para ver los cierres de la base de datos. Se muestran solo los de este celular.";
+      mostrarPanelDia(fecha, "Inicia sesión para ver este cierre de la base de datos.");
+    } else {
+      $("avisoHist").className = "aviso error";
+      $("avisoHist").textContent = "No se pudo conectar; se muestran solo los cierres de este celular";
+      mostrarPanelDia(fecha);
+    }
   }
 }
 
@@ -1429,7 +1550,7 @@ async function abrirHistorial() {
   $("avisoHist").textContent = "Buscando cierres en la base de datos…";
 
   try {
-    const { db, fs } = await firestore();
+    const { db, fs } = await firestore({ interactivo: true });
     const q = fs.query(fs.collection(db, "cierres"), fs.orderBy("fecha", "desc"), fs.limit(120));
     const res = await fs.getDocs(q);
     res.forEach((d) => {
@@ -1440,8 +1561,13 @@ async function abrirHistorial() {
     $("avisoHist").className = "aviso";
   } catch (e) {
     console.error(e);
-    $("avisoHist").className = "aviso error";
-    $("avisoHist").textContent = "No se pudo conectar con la base de datos. Se muestran solo los cierres guardados en este celular.";
+    if (e && e.code === "sin-sesion") {
+      $("avisoHist").className = "aviso info";
+      $("avisoHist").textContent = "Inicia sesión para ver los cierres de la base de datos. Se muestran solo los de este celular.";
+    } else {
+      $("avisoHist").className = "aviso error";
+      $("avisoHist").textContent = "No se pudo conectar con la base de datos. Se muestran solo los cierres guardados en este celular.";
+    }
   }
   pintarHistorial();
 }
