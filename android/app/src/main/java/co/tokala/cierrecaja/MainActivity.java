@@ -1,6 +1,7 @@
 package co.tokala.cierrecaja;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -9,6 +10,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -18,8 +21,10 @@ public class MainActivity extends Activity {
 
     // La app carga la página publicada: cuando se actualiza la página, se actualiza la app.
     private static final String URL_APP = "https://anfebolivar2-lab.github.io/cierre-caja/";
+    private static final int ELEGIR_FOTOS = 10;
 
     private WebView web;
+    private ValueCallback<Uri[]> esperaFotos;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -45,7 +50,35 @@ public class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (uri.toString().startsWith(URL_APP)) return false;
                 // WhatsApp, GitHub y otros enlaces se abren por fuera
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (ActivityNotFoundException ignored) {
+                }
+                return true;
+            }
+        });
+
+        // Permite escoger una o varias fotos desde la galería
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (esperaFotos != null) esperaFotos.onReceiveValue(null);
+                esperaFotos = callback;
+
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/*");
+                if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
+
+                try {
+                    startActivityForResult(Intent.createChooser(intent, "Escoger fotos"), ELEGIR_FOTOS);
+                } catch (ActivityNotFoundException e) {
+                    esperaFotos = null;
+                    return false;
+                }
                 return true;
             }
         });
@@ -55,6 +88,27 @@ public class MainActivity extends Activity {
         } else {
             web.loadUrl(URL_APP);
         }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != ELEGIR_FOTOS || esperaFotos == null) return;
+
+        Uri[] fotos = null;
+        if (resultCode == RESULT_OK && data != null) {
+            ClipData varias = data.getClipData();
+            if (varias != null) {
+                fotos = new Uri[varias.getItemCount()];
+                for (int i = 0; i < varias.getItemCount(); i++) {
+                    fotos[i] = varias.getItemAt(i).getUri();
+                }
+            } else if (data.getData() != null) {
+                fotos = new Uri[]{data.getData()};
+            }
+        }
+        esperaFotos.onReceiveValue(fotos);
+        esperaFotos = null;
     }
 
     @Override
