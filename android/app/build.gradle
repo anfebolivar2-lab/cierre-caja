@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+def numero = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'co.tokala.cierrecaja'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'co.tokala.cierrecaja'
+        minSdk 23
+        targetSdk 34
+        versionCode numero
+        versionName "1.${numero}"
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('cierre.keystore')
+            storePassword 'cierrecaja'
+            keyAlias 'cierre'
+            keyPassword 'cierrecaja'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

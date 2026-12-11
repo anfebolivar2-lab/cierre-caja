@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cierre de caja - Tokala</title>
+<meta name="claude:search" content="Calculadora de cierre de caja para una tienda con canchas de vóley y fútbol. Se escribe la base, las ventas en efectivo y por transferencia, y cada reserva, y la página dice cuánto efectivo entregar y cuánto debe quedar en la caja. Tema oscuro con el resultado grande en verde, como un arqueo de caja.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f1210">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root {
+    --fondo: #0f1210;
+    --tarjeta: #181d1a;
+    --borde: #2a312d;
+    --texto: #eef2ef;
+    --suave: #9aa59e;
+    --verde: #6ee03a;
+    --rojo: #ff6b5e;
+    --azul: #6cb4ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--fondo);
+    color: var(--texto);
+    font-size: 16px;
+  }
+  main { max-width: 560px; margin: 0 auto; padding: 16px 14px 120px; }
+  h1 { font-size: 22px; margin: 6px 0 2px; }
+  .fecha { color: var(--suave); font-size: 14px; margin-bottom: 14px; }
+
+  .tarjeta {
+    background: var(--tarjeta);
+    border: 1px solid var(--borde);
+    border-radius: 14px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .tarjeta h2 {
+    font-size: 13px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--suave);
+    margin: 0 0 10px;
+  }
+  label { display: block; font-size: 14px; color: var(--suave); margin-bottom: 4px; }
+  .fila { display: flex; gap: 10px; }
+  .fila > div { flex: 1; min-width: 0; }
+  .campo { margin-bottom: 10px; }
+
+  input, select {
+    width: 100%;
+    background: #0c0f0d;
+    border: 1px solid var(--borde);
+    color: var(--texto);
+    border-radius: 10px;
+    padding: 12px;
+    font-size: 17px;
+    font-family: inherit;
+  }
+  input:focus, select:focus { outline: 2px solid var(--verde); border-color: transparent; }
+  .plata { position: relative; }
+  .plata::before {
+    content: "$";
+    position: absolute; left: 12px; top: 50%;
+    transform: translateY(-50%);
+    color: var(--suave);
+  }
+  .plata input { padding-left: 24px; }
+
+  .reserva {
+    border: 1px solid var(--borde);
+    border-radius: 12px;
+    padding: 10px;
+    margin-bottom: 10px;
+  }
+  .reserva-top { display: flex; gap: 8px; margin-bottom: 8px; }
+  .reserva-top input { flex: 2; }
+  .reserva-top select { flex: 1; }
+  .quitar {
+    background: none; border: 1px solid var(--borde); color: var(--rojo);
+    border-radius: 10px; padding: 0 12px; font-size: 20px; cursor: pointer;
+  }
+
+  button.btn {
+    width: 100%;
+    border: none;
+    border-radius: 12px;
+    padding: 14px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-agregar { background: #223026; color: var(--verde); }
+  .btn-secundario { background: #232825; color: var(--texto); margin-top: 8px; }
+
+  .resultado {
+    background: #101a12;
+    border: 1px solid #2f4a33;
+  }
+  .entregar { text-align: center; padding: 6px 0 12px; }
+  .entregar small { color: var(--suave); font-size: 14px; }
+  .entregar .monto { font-size: 40px; font-weight: 800; color: var(--verde); line-height: 1.1; }
+  .entregar .queda { color: var(--suave); font-size: 15px; margin-top: 4px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  td { padding: 7px 0; border-bottom: 1px solid var(--borde); }
+  td:last-child { text-align: right; white-space: nowrap; }
+  tr.total td { font-weight: 700; border-bottom: none; padding-top: 10px; }
+  .menos { color: var(--rojo); }
+  .info { color: var(--azul); }
+  .nota { color: var(--suave); font-size: 13px; margin-top: 8px; line-height: 1.4; }
+
+  .conteo-msg { margin-top: 10px; padding: 10px; border-radius: 10px; font-size: 15px; display: none; }
+  .conteo-msg.ok { display: block; background: #16301b; color: var(--verde); }
+  .conteo-msg.mal { display: block; background: #3a1a17; color: var(--rojo); }
+
+  /* Portada */
+  #portada { min-height: 100vh; display: flex; flex-direction: column; }
+  body.en-app #portada { display: none; }
+  body:not(.en-app) main { display: none; }
+  .barra {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; border-bottom: 1px solid var(--borde);
+  }
+  .barra svg { width: 44px; height: 44px; }
+  .barra button {
+    background: var(--verde); color: #0b1a0c; border: none; border-radius: 12px;
+    padding: 12px 18px; font-size: 16px; font-weight: 700; cursor: pointer;
+  }
+  .portada-cuerpo { max-width: 520px; width: 100%; margin: 0 auto; padding: 22px 16px 30px; flex: 1; }
+  .hero {
+    border-radius: 24px; overflow: hidden; border: 1px solid var(--borde);
+    background: var(--tarjeta);
+  }
+  .hero-top {
+    background: radial-gradient(circle at 50% 0%, #1f4a22 0%, #12261a 55%, #0d1a12 100%);
+    text-align: center; padding: 30px 18px 26px;
+  }
+  .logo-grande {
+    width: 140px; height: 140px; margin: 0 auto 16px;
+    filter: drop-shadow(0 10px 24px rgba(110, 224, 58, .25));
+  }
+  .hero-top h1 {
+    font-size: clamp(28px, 8vw, 38px); letter-spacing: .04em; line-height: 1.05;
+    margin: 0; text-transform: uppercase; font-weight: 800;
+  }
+  .hero-top p { color: var(--verde); margin: 10px 0 0; font-size: 16px; }
+  .hero-abajo { padding: 22px 18px; }
+  .hero-abajo h2 { font-size: 30px; margin: 0 0 6px; }
+  .hero-abajo > p { color: var(--suave); margin: 0 0 18px; }
+  .btn-entrar {
+    width: 100%; border: none; border-radius: 14px; padding: 17px;
+    background: var(--verde); color: #0b1a0c; font-size: 18px; font-weight: 800; cursor: pointer;
+  }
+  .separador {
+    display: flex; align-items: center; gap: 12px; color: var(--suave);
+    font-size: 13px; letter-spacing: .1em; margin: 22px 0 14px;
+  }
+  .separador::before, .separador::after { content: ""; flex: 1; height: 1px; background: var(--borde); }
+  .opcion {
+    display: flex; align-items: center; gap: 14px; width: 100%; text-align: left;
+    background: #0c0f0d; border: 1px solid var(--borde); border-radius: 16px;
+    padding: 14px; margin-bottom: 12px; color: var(--texto); cursor: pointer; font-family: inherit;
+  }
+  .opcion .icono {
+    width: 48px; height: 48px; border-radius: 12px; flex: none;
+    display: grid; place-items: center; background: #1b2a1e; color: var(--verde);
+  }
+  a.opcion { text-decoration: none; }
+  body.en-apk #descargarApk { display: none; }
+  .opcion b { display: block; font-size: 17px; }
+  .opcion span.sub { color: var(--suave); font-size: 14px; }
+  .opcion .flecha { margin-left: auto; color: var(--suave); font-size: 22px; }
+  .pie { text-align: center; color: var(--suave); font-size: 14px; margin-top: 18px; line-height: 1.5; }
+  .volver {
+    background: none; border: none; color: var(--verde); font-size: 15px;
+    padding: 6px 0; cursor: pointer; font-family: inherit;
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <linearGradient id="gFondo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1c3a20"/>
+      <stop offset="1" stop-color="#0b150d"/>
+    </linearGradient>
+    <linearGradient id="gMoneda" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9cf06a"/>
+      <stop offset="1" stop-color="#4fb823"/>
+    </linearGradient>
+  </defs>
+  <symbol id="logo" viewBox="0 0 120 120">
+    <rect x="2" y="2" width="116" height="116" rx="28" fill="url(#gFondo)" stroke="#6ee03a" stroke-opacity=".55" stroke-width="2"/>
+    <!-- barras que suben -->
+    <rect x="22" y="70" width="12" height="24" rx="3" fill="#6ee03a" opacity=".35"/>
+    <rect x="38" y="58" width="12" height="36" rx="3" fill="#6ee03a" opacity=".55"/>
+    <rect x="54" y="46" width="12" height="48" rx="3" fill="#6ee03a" opacity=".8"/>
+    <!-- pila de monedas -->
+    <g>
+      <ellipse cx="86" cy="88" rx="18" ry="6" fill="#3d9a1a"/>
+      <rect x="68" y="80" width="36" height="8" fill="#3d9a1a"/>
+      <ellipse cx="86" cy="80" rx="18" ry="6" fill="url(#gMoneda)"/>
+      <ellipse cx="86" cy="76" rx="18" ry="6" fill="#3d9a1a"/>
+      <rect x="68" y="68" width="36" height="8" fill="#3d9a1a"/>
+      <ellipse cx="86" cy="68" rx="18" ry="6" fill="url(#gMoneda)"/>
+      <ellipse cx="86" cy="64" rx="18" ry="6" fill="#3d9a1a"/>
+      <rect x="68" y="56" width="36" height="8" fill="#3d9a1a"/>
+      <ellipse cx="86" cy="56" rx="18" ry="6" fill="url(#gMoneda)"/>
+      <text x="86" y="60" text-anchor="middle" font-size="10" font-weight="800" fill="#0f2a10" font-family="system-ui, sans-serif">$</text>
+    </g>
+    <!-- check de caja cuadrada -->
+    <circle cx="84" cy="30" r="14" fill="#6ee03a"/>
+    <path d="M77 30 l5 5 l9 -10" fill="none" stroke="#0b1a0c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+</svg>
+
+<section id="portada">
+  <div class="barra">
+    <svg aria-label="Logo"><use href="#logo"/></svg>
+    <button id="entrarArriba">Hacer cierre</button>
+  </div>
+
+  <div class="portada-cuerpo">
+    <div class="hero">
+      <div class="hero-top">
+        <svg class="logo-grande" aria-hidden="true"><use href="#logo"/></svg>
+        <h1>Cierre de caja</h1>
+        <p>Tokala · Neiva, Huila</p>
+      </div>
+      <div class="hero-abajo">
+        <h2>Bienvenido</h2>
+        <p>Cuadra la caja del día sin perderte en las cuentas.</p>
+        <button class="btn-entrar" id="entrar">Hacer el cierre de hoy</button>
+
+        <div class="separador">O TAMBIÉN</div>
+
+        <button class="opcion" id="verUltimo">
+          <div class="icono">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+          </div>
+          <div><b>Ver el último cierre</b><span class="sub">Lo que quedó guardado: <span id="ultimoMonto">$0</span></span></div>
+          <span class="flecha">›</span>
+        </button>
+
+        <button class="opcion" id="diaNuevoPortada">
+          <div class="icono">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </div>
+          <div><b>Empezar día nuevo</b><span class="sub">Borra todo y deja solo la base</span></div>
+          <span class="flecha">›</span>
+        </button>
+
+        <a class="opcion" id="descargarApk" href="https://github.com/anfebolivar2-lab/cierre-caja/releases/latest/download/CierreCaja.apk">
+          <div class="icono">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18c0 .55.45 1 1 1h1v3.5a1.5 1.5 0 0 0 3 0V19h2v3.5a1.5 1.5 0 0 0 3 0V19h1c.55 0 1-.45 1-1V8H6v10zM3.5 8A1.5 1.5 0 0 0 2 9.5v7a1.5 1.5 0 0 0 3 0v-7A1.5 1.5 0 0 0 3.5 8zm17 0A1.5 1.5 0 0 0 19 9.5v7a1.5 1.5 0 0 0 3 0v-7A1.5 1.5 0 0 0 20.5 8zm-4.97-5.84 1.3-1.3a.5.5 0 1 0-.71-.71l-1.48 1.48A5.9 5.9 0 0 0 12 1c-.96 0-1.86.23-2.66.63L7.85.15a.5.5 0 1 0-.71.71l1.31 1.31A5.97 5.97 0 0 0 6 7h12a5.97 5.97 0 0 0-2.47-4.84zM10 5H9V4h1v1zm5 0h-1V4h1v1z"/></svg>
+          </div>
+          <div><b>APK Android</b><span class="sub">Descargar CierreCaja.apk (última versión)</span></div>
+          <span class="flecha">↓</span>
+        </a>
+      </div>
+    </div>
+    <p class="pie">Solo el efectivo entra a la caja.<br>Las transferencias se cuentan aparte.</p>
+  </div>
+</section>
+
+<main>
+  <button class="volver" id="volver">‹ Volver a la portada</button>
+  <h1>Cierre de caja</h1>
+  <div class="fecha" id="fecha"></div>
+
+  <section class="tarjeta">
+    <h2>Tienda</h2>
+    <div class="campo">
+      <label for="base">Base (lo que había al abrir)</label>
+      <div class="plata"><input id="base" inputmode="numeric" placeholder="0"></div>
+    </div>
+    <div class="fila">
+      <div class="campo">
+        <label for="tiendaEfectivo">Ventas en efectivo</label>
+        <div class="plata"><input id="tiendaEfectivo" inputmode="numeric" placeholder="0"></div>
+      </div>
+      <div class="campo">
+        <label for="tiendaTransf">Ventas por transferencia</label>
+        <div class="plata"><input id="tiendaTransf" inputmode="numeric" placeholder="0"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Reservas de canchas</h2>
+    <div id="listaReservas"></div>
+    <button class="btn btn-agregar" id="agregarReserva">+ Agregar reserva</button>
+  </section>
+
+  <section class="tarjeta resultado">
+    <h2>Resultado</h2>
+    <div class="entregar">
+      <small>Entregarle a <span id="nombreEntrega">Yina</span></small>
+      <div class="monto" id="montoEntregar">$0</div>
+      <div class="queda">En la caja queda la base: <b id="quedaBase">$0</b></div>
+    </div>
+
+    <table>
+      <tr><td>Base</td><td id="rBase">$0</td></tr>
+      <tr><td>+ Efectivo tienda</td><td id="rTienda">$0</td></tr>
+      <tr><td>+ Efectivo vóley</td><td id="rVoley">$0</td></tr>
+      <tr><td>+ Efectivo fútbol</td><td id="rFutbol">$0</td></tr>
+      <tr class="total"><td>= Debe haber en la caja</td><td id="rCaja">$0</td></tr>
+    </table>
+
+    <div class="campo" style="margin-top:14px">
+      <label for="conteo">¿Cuánto contaste en la caja? (opcional)</label>
+      <div class="plata"><input id="conteo" inputmode="numeric" placeholder="0"></div>
+    </div>
+    <div class="conteo-msg" id="conteoMsg"></div>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Transferencias (no están en la caja)</h2>
+    <table>
+      <tr><td>Tienda</td><td class="info" id="tTienda">$0</td></tr>
+      <tr><td>Vóley</td><td class="info" id="tVoley">$0</td></tr>
+      <tr><td>Fútbol</td><td class="info" id="tFutbol">$0</td></tr>
+      <tr class="total"><td>Total transferencias</td><td class="info" id="tTotal">$0</td></tr>
+    </table>
+    <p class="nota">Esta plata llegó al banco. No se cuenta en la caja ni se le entrega a nadie en efectivo.</p>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Totales del día</h2>
+    <table>
+      <tr><td>Ventas tienda</td><td id="dTienda">$0</td></tr>
+      <tr><td>Vóley</td><td id="dVoley">$0</td></tr>
+      <tr><td>Fútbol</td><td id="dFutbol">$0</td></tr>
+      <tr class="total"><td>Total vendido</td><td id="dTotal">$0</td></tr>
+    </table>
+  </section>
+
+  <div class="campo">
+    <label for="entregaA">¿A quién se le entrega la plata?</label>
+    <input id="entregaA" value="Yina">
+  </div>
+  <button class="btn btn-secundario" id="copiar">Copiar resumen para WhatsApp</button>
+  <button class="btn btn-secundario" id="nuevoDia">Empezar día nuevo</button>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const CLAVE = "cierre-caja-tokala";
+
+let reservas = [];
+
+function aNumero(texto) {
+  const limpio = String(texto || "").replace(/\D/g, "");
+  return limpio ? parseInt(limpio, 10) : 0;
+}
+
+function pesos(n) {
+  const signo = n < 0 ? "-" : "";
+  return signo + "$" + Math.abs(n).toLocaleString("es-CO");
+}
+
+// Pone los puntos de miles mientras la persona escribe
+function formatearCampo(input) {
+  const n = aNumero(input.value);
+  input.value = n ? n.toLocaleString("es-CO") : "";
+}
+
+function nuevaReserva(datos = {}) {
+  return {
+    nombre: datos.nombre || "",
+    cancha: datos.cancha || "voley",
+    efectivo: datos.efectivo || 0,
+    transf: datos.transf || 0,
+  };
+}
+
+function pintarReservas() {
+  const lista = $("listaReservas");
+  lista.innerHTML = "";
+
+  reservas.forEach((r, i) => {
+    const caja = document.createElement("div");
+    caja.className = "reserva";
+    caja.innerHTML = `
+      <div class="reserva-top">
+        <input placeholder="Nombre (ej: Juan Ortiz)" data-campo="nombre">
+        <select data-campo="cancha">
+          <option value="voley">Vóley</option>
+          <option value="futbol">Fútbol</option>
+        </select>
+        <button class="quitar" title="Quitar">×</button>
+      </div>
+      <div class="fila">
+        <div>
+          <label>Efectivo</label>
+          <div class="plata"><input inputmode="numeric" placeholder="0" data-campo="efectivo"></div>
+        </div>
+        <div>
+          <label>Transferencia</label>
+          <div class="plata"><input inputmode="numeric" placeholder="0" data-campo="transf"></div>
+        </div>
+      </div>`;
+
+    const nombre = caja.querySelector('[data-campo="nombre"]');
+    const cancha = caja.querySelector('[data-campo="cancha"]');
+    const efectivo = caja.querySelector('[data-campo="efectivo"]');
+    const transf = caja.querySelector('[data-campo="transf"]');
+
+    nombre.value = r.nombre;
+    cancha.value = r.cancha;
+    efectivo.value = r.efectivo ? r.efectivo.toLocaleString("es-CO") : "";
+    transf.value = r.transf ? r.transf.toLocaleString("es-CO") : "";
+
+    nombre.addEventListener("input", () => { r.nombre = nombre.value; guardar(); });
+    cancha.addEventListener("change", () => { r.cancha = cancha.value; calcular(); });
+    efectivo.addEventListener("input", () => { formatearCampo(efectivo); r.efectivo = aNumero(efectivo.value); calcular(); });
+    transf.addEventListener("input", () => { formatearCampo(transf); r.transf = aNumero(transf.value); calcular(); });
+
+    caja.querySelector(".quitar").addEventListener("click", () => {
+      reservas.splice(i, 1);
+      pintarReservas();
+      calcular();
+    });
+
+    lista.appendChild(caja);
+  });
+}
+
+function calcular() {
+  const base = aNumero($("base").value);
+  const tiendaEf = aNumero($("tiendaEfectivo").value);
+  const tiendaTr = aNumero($("tiendaTransf").value);
+
+  let voleyEf = 0, voleyTr = 0, futbolEf = 0, futbolTr = 0;
+  for (const r of reservas) {
+    if (r.cancha === "futbol") {
+      futbolEf += r.efectivo;
+      futbolTr += r.transf;
+    } else {
+      voleyEf += r.efectivo;
+      voleyTr += r.transf;
+    }
+  }
+
+  const efectivoDelDia = tiendaEf + voleyEf + futbolEf;
+  const enCaja = base + efectivoDelDia;
+
+  $("rBase").textContent = pesos(base);
+  $("rTienda").textContent = pesos(tiendaEf);
+  $("rVoley").textContent = pesos(voleyEf);
+  $("rFutbol").textContent = pesos(futbolEf);
+  $("rCaja").textContent = pesos(enCaja);
+
+  $("montoEntregar").textContent = pesos(efectivoDelDia);
+  $("quedaBase").textContent = pesos(base);
+  $("nombreEntrega").textContent = $("entregaA").value.trim() || "la encargada";
+
+  $("tTienda").textContent = pesos(tiendaTr);
+  $("tVoley").textContent = pesos(voleyTr);
+  $("tFutbol").textContent = pesos(futbolTr);
+  $("tTotal").textContent = pesos(tiendaTr + voleyTr + futbolTr);
+
+  $("dTienda").textContent = pesos(tiendaEf + tiendaTr);
+  $("dVoley").textContent = pesos(voleyEf + voleyTr);
+  $("dFutbol").textContent = pesos(futbolEf + futbolTr);
+  $("dTotal").textContent = pesos(tiendaEf + tiendaTr + voleyEf + voleyTr + futbolEf + futbolTr);
+
+  // Comparar con lo que contó en la caja
+  const msg = $("conteoMsg");
+  const contado = aNumero($("conteo").value);
+  if (!$("conteo").value) {
+    msg.className = "conteo-msg";
+  } else {
+    const diferencia = contado - enCaja;
+    if (diferencia === 0) {
+      msg.className = "conteo-msg ok";
+      msg.textContent = "La caja cuadra exacto.";
+    } else if (diferencia > 0) {
+      msg.className = "conteo-msg mal";
+      msg.textContent = "Sobran " + pesos(diferencia) + " en la caja.";
+    } else {
+      msg.className = "conteo-msg mal";
+      msg.textContent = "Faltan " + pesos(-diferencia) + " en la caja.";
+    }
+  }
+
+  guardar();
+  return { base, efectivoDelDia, enCaja, tiendaEf, voleyEf, futbolEf, tiendaTr, voleyTr, futbolTr };
+}
+
+function guardar() {
+  const datos = {
+    base: $("base").value,
+    tiendaEfectivo: $("tiendaEfectivo").value,
+    tiendaTransf: $("tiendaTransf").value,
+    conteo: $("conteo").value,
+    entregaA: $("entregaA").value,
+    reservas,
+  };
+  try { localStorage.setItem(CLAVE, JSON.stringify(datos)); } catch (e) {}
+}
+
+function cargar() {
+  let datos = null;
+  try { datos = JSON.parse(localStorage.getItem(CLAVE)); } catch (e) {}
+
+  if (datos) {
+    $("base").value = datos.base || "";
+    $("tiendaEfectivo").value = datos.tiendaEfectivo || "";
+    $("tiendaTransf").value = datos.tiendaTransf || "";
+    $("conteo").value = datos.conteo || "";
+    $("entregaA").value = datos.entregaA || "Yina";
+    reservas = (datos.reservas || []).map(nuevaReserva);
+  } else {
+    $("base").value = "220.000";
+    reservas = [nuevaReserva()];
+  }
+  pintarReservas();
+  calcular();
+}
+
+function resumenTexto() {
+  const c = calcular();
+  const quien = $("entregaA").value.trim() || "la encargada";
+  const lineas = [
+    "*Cierre de caja* - " + $("fecha").textContent,
+    "",
+    "Base: " + pesos(c.base),
+    "Efectivo tienda: " + pesos(c.tiendaEf),
+    "Efectivo vóley: " + pesos(c.voleyEf),
+    "Efectivo fútbol: " + pesos(c.futbolEf),
+    "Debe haber en caja: " + pesos(c.enCaja),
+    "",
+    "*Entregado a " + quien + ": " + pesos(c.efectivoDelDia) + "*",
+    "Queda de base: " + pesos(c.base),
+    "",
+    "Transferencias: " + pesos(c.tiendaTr + c.voleyTr + c.futbolTr) +
+      " (tienda " + pesos(c.tiendaTr) + ", vóley " + pesos(c.voleyTr) + ", fútbol " + pesos(c.futbolTr) + ")",
+  ];
+  return lineas.join("\n");
+}
+
+// Eventos
+["base", "tiendaEfectivo", "tiendaTransf", "conteo"].forEach((id) => {
+  $(id).addEventListener("input", () => { formatearCampo($(id)); calcular(); });
+});
+$("entregaA").addEventListener("input", calcular);
+
+$("agregarReserva").addEventListener("click", () => {
+  reservas.push(nuevaReserva());
+  pintarReservas();
+  const nombres = document.querySelectorAll('[data-campo="nombre"]');
+  nombres[nombres.length - 1].focus();
+});
+
+$("copiar").addEventListener("click", async () => {
+  const boton = $("copiar");
+  const texto = resumenTexto();
+  try {
+    // Dentro del APK se copia con el puente nativo
+    if (window.AndroidApp) window.AndroidApp.copiar(texto);
+    else await navigator.clipboard.writeText(texto);
+    boton.textContent = "¡Copiado!";
+  } catch (e) {
+    boton.textContent = "No se pudo copiar";
+  }
+  setTimeout(() => { boton.textContent = "Copiar resumen para WhatsApp"; }, 2000);
+});
+
+function abrirApp() {
+  document.body.classList.add("en-app");
+  window.scrollTo(0, 0);
+}
+
+function abrirPortada() {
+  document.body.classList.remove("en-app");
+  $("ultimoMonto").textContent = $("montoEntregar").textContent;
+  window.scrollTo(0, 0);
+}
+
+$("entrar").addEventListener("click", abrirApp);
+$("entrarArriba").addEventListener("click", abrirApp);
+$("verUltimo").addEventListener("click", abrirApp);
+$("volver").addEventListener("click", abrirPortada);
+$("diaNuevoPortada").addEventListener("click", () => {
+  limpiarDia();
+  abrirApp();
+});
+
+$("nuevoDia").addEventListener("click", limpiarDia);
+
+function limpiarDia() {
+  const base = $("base").value;
+  $("tiendaEfectivo").value = "";
+  $("tiendaTransf").value = "";
+  $("conteo").value = "";
+  $("base").value = base;
+  reservas = [nuevaReserva()];
+  pintarReservas();
+  calcular();
+}
+
+$("fecha").textContent = new Date().toLocaleDateString("es-CO", {
+  weekday: "long", day: "numeric", month: "long", year: "numeric",
+});
+
+if (navigator.userAgent.includes("CierreCajaApp")) document.body.classList.add("en-apk");
+
+// Siempre busca la versión nueva en internet y guarda copia para usar sin señal
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+cargar();
+$("ultimoMonto").textContent = $("montoEntregar").textContent;
+</script>
+</body>
+</html>
