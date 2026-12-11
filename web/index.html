@@ -7,6 +7,7 @@
 <meta name="claude:search" content="Calculadora de cierre de caja para una tienda con canchas de vóley y fútbol. Se escribe la base, las ventas en efectivo y por transferencia, y cada reserva, y la página dice cuánto efectivo entregar y cuánto debe quedar en la caja. Tema oscuro con el resultado grande en verde, como un arqueo de caja.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0f1210">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <style>
@@ -1328,11 +1329,13 @@ $("volverHist").addEventListener("click", () => {
 });
 
 // ---------- Exportar la tabla: imagen, PDF y Excel ----------
-function cargarLibreria(url, global) {
+function cargarLibreria(url, global, integridad) {
   if (window[global]) return Promise.resolve(window[global]);
   return new Promise((resolver, rechazar) => {
     const s = document.createElement("script");
     s.src = url;
+    s.integrity = integridad;
+    s.crossOrigin = "anonymous";
     s.onload = () => resolver(window[global]);
     s.onerror = () => rechazar(new Error("No se pudo cargar " + url));
     document.head.appendChild(s);
@@ -1429,7 +1432,7 @@ async function exportar(formato) {
   }
 
   if (formato === "pdf") {
-    const lib = await cargarLibreria("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", "jspdf");
+    const lib = await cargarLibreria("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", "jspdf", "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk");
     const lienzo = dibujarTabla();
     const pdf = new lib.jsPDF({ unit: "pt", format: "letter" });
     const ancho = pdf.internal.pageSize.getWidth() - 80;
@@ -1439,7 +1442,7 @@ async function exportar(formato) {
   }
 
   if (formato === "excel") {
-    const XLSX = await cargarLibreria("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js", "XLSX");
+    const XLSX = await cargarLibreria("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js", "XLSX", "sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw");
     const c = calcular();
     const filas = filasTabla(c);
     const datos = [
