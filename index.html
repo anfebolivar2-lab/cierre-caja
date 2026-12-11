@@ -130,6 +130,29 @@
   .aviso.error { display: block; background: #3a1a17; color: var(--rojo); }
   .aviso ul { margin: 6px 0 0; padding-left: 18px; }
 
+  /* Historial */
+  #historial { display: none; }
+  body.en-historial #historial { display: block; }
+  body.en-historial #portada { display: none; }
+  .hist-cuerpo { max-width: 560px; margin: 0 auto; padding: 16px 14px 60px; }
+  .resumenes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 14px 0; }
+  .resumen { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px; padding: 12px; }
+  .resumen small { display: block; color: var(--suave); font-size: 13px; }
+  .resumen b { display: block; font-size: 22px; color: var(--verde); margin: 4px 0 2px; }
+  .resumen span { color: var(--suave); font-size: 13px; }
+  .dia {
+    display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+    background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px;
+    padding: 12px 14px; margin-bottom: 10px; color: var(--texto); cursor: pointer; font-family: inherit;
+  }
+  .dia b { display: block; font-size: 16px; }
+  .dia b::first-letter { text-transform: uppercase; }
+  .dia span { color: var(--suave); font-size: 13px; }
+  .dia .valor { margin-left: auto; text-align: right; white-space: nowrap; }
+  .dia .valor b { color: var(--verde); text-transform: none; }
+  .vacio { color: var(--suave); text-align: center; padding: 30px 10px; }
+  #guardarCierre { margin-top: 4px; }
+
   /* Portada */
   #portada { min-height: 100vh; display: flex; flex-direction: column; }
   body.en-app #portada { display: none; }
@@ -267,6 +290,14 @@
           <span class="flecha">›</span>
         </button>
 
+        <button class="opcion" id="verHistorial">
+          <div class="icono">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+          </div>
+          <div><b>Historial de cierres</b><span class="sub">Días anteriores, semana y mes</span></div>
+          <span class="flecha">›</span>
+        </button>
+
         <button class="opcion" id="fotosPortada">
           <div class="icono">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
@@ -292,6 +323,11 @@
   <button class="volver" id="volver">‹ Volver a la portada</button>
   <h1>Cierre de caja</h1>
   <div class="fecha" id="fecha"></div>
+
+  <div class="campo">
+    <label for="fechaCierre">Fecha del cierre (el día de las ventas)</label>
+    <input type="date" id="fechaCierre">
+  </div>
 
   <section class="tarjeta fotos">
     <h2>Leer fotos</h2>
@@ -327,6 +363,13 @@
     <button class="btn btn-agregar" id="agregarReserva">+ Agregar reserva</button>
   </section>
 
+  <section class="tarjeta">
+    <h2>Salidas de caja</h2>
+    <p class="nota" style="margin-top:0">Lo que se pagó con plata de la caja (compras, domicilios, pagos). Se descuenta de lo que hay que entregar.</p>
+    <div id="listaGastos"></div>
+    <button class="btn btn-agregar" id="agregarGasto">+ Agregar salida</button>
+  </section>
+
   <section class="tarjeta resultado">
     <h2>Resultado</h2>
     <div class="entregar">
@@ -340,6 +383,7 @@
       <tr><td>+ Efectivo tienda</td><td id="rTienda">$0</td></tr>
       <tr><td>+ Efectivo vóley</td><td id="rVoley">$0</td></tr>
       <tr><td>+ Efectivo fútbol</td><td id="rFutbol">$0</td></tr>
+      <tr><td>− Salidas de caja</td><td class="menos" id="rGastos">$0</td></tr>
       <tr class="total"><td>= Debe haber en la caja</td><td id="rCaja">$0</td></tr>
     </table>
 
@@ -375,9 +419,24 @@
     <label for="entregaA">¿A quién se le entrega la plata?</label>
     <input id="entregaA" value="Yina">
   </div>
+  <button class="btn btn-leer" id="guardarCierre">Guardar cierre</button>
+  <div class="aviso" id="avisoGuardar"></div>
   <button class="btn btn-secundario" id="copiar">Copiar resumen para WhatsApp</button>
   <button class="btn btn-secundario" id="nuevoDia">Empezar día nuevo</button>
 </main>
+
+<section id="historial">
+  <div class="hist-cuerpo">
+    <button class="volver" id="volverHist">‹ Volver a la portada</button>
+    <h1>Historial de cierres</h1>
+    <div class="resumenes">
+      <div class="resumen"><small>Últimos 7 días</small><b id="semEntregado">$0</b><span id="semVendido">Vendido $0</span></div>
+      <div class="resumen"><small id="mesNombre">Este mes</small><b id="mesEntregado">$0</b><span id="mesVendido">Vendido $0</span></div>
+    </div>
+    <div class="aviso" id="avisoHist"></div>
+    <div id="listaHist"></div>
+  </div>
+</section>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -399,6 +458,31 @@ function pesos(n) {
 function formatearCampo(input) {
   const n = aNumero(input.value);
   input.value = n ? n.toLocaleString("es-CO") : "";
+}
+
+let gastos = [];
+
+function nuevoGasto(datos = {}) {
+  return { concepto: datos.concepto || "", valor: datos.valor || 0 };
+}
+
+function fechaISO(d) {
+  const mes = String(d.getMonth() + 1).padStart(2, "0");
+  const dia = String(d.getDate()).padStart(2, "0");
+  return d.getFullYear() + "-" + mes + "-" + dia;
+}
+
+// Si se cierra de madrugada, el cierre es del día anterior
+function fechaPorDefecto() {
+  const d = new Date();
+  if (d.getHours() < 6) d.setDate(d.getDate() - 1);
+  return fechaISO(d);
+}
+
+function fechaLegible(iso) {
+  if (!iso) return "";
+  const [a, m, d] = iso.split("-").map(Number);
+  return new Date(a, m - 1, d).toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
 }
 
 function nuevaReserva(datos = {}) {
@@ -462,6 +546,37 @@ function pintarReservas() {
   });
 }
 
+function pintarGastos() {
+  const lista = $("listaGastos");
+  lista.innerHTML = "";
+
+  gastos.forEach((g, i) => {
+    const caja = document.createElement("div");
+    caja.className = "reserva";
+    caja.innerHTML = `
+      <div class="reserva-top">
+        <input placeholder="Concepto (ej: hielo, domicilio)" data-campo="concepto">
+        <div class="plata" style="flex:1"><input inputmode="numeric" placeholder="0" data-campo="valor"></div>
+        <button class="quitar" title="Quitar">×</button>
+      </div>`;
+
+    const concepto = caja.querySelector('[data-campo="concepto"]');
+    const valor = caja.querySelector('[data-campo="valor"]');
+    concepto.value = g.concepto;
+    valor.value = g.valor ? g.valor.toLocaleString("es-CO") : "";
+
+    concepto.addEventListener("input", () => { g.concepto = concepto.value; guardar(); });
+    valor.addEventListener("input", () => { formatearCampo(valor); g.valor = aNumero(valor.value); calcular(); });
+    caja.querySelector(".quitar").addEventListener("click", () => {
+      gastos.splice(i, 1);
+      pintarGastos();
+      calcular();
+    });
+
+    lista.appendChild(caja);
+  });
+}
+
 function calcular() {
   const base = aNumero($("base").value);
   const tiendaEf = aNumero($("tiendaEfectivo").value);
@@ -478,13 +593,15 @@ function calcular() {
     }
   }
 
-  const efectivoDelDia = tiendaEf + voleyEf + futbolEf;
+  const salidas = gastos.reduce((suma, g) => suma + g.valor, 0);
+  const efectivoDelDia = tiendaEf + voleyEf + futbolEf - salidas;
   const enCaja = base + efectivoDelDia;
 
   $("rBase").textContent = pesos(base);
   $("rTienda").textContent = pesos(tiendaEf);
   $("rVoley").textContent = pesos(voleyEf);
   $("rFutbol").textContent = pesos(futbolEf);
+  $("rGastos").textContent = pesos(salidas);
   $("rCaja").textContent = pesos(enCaja);
 
   $("montoEntregar").textContent = pesos(efectivoDelDia);
@@ -521,7 +638,7 @@ function calcular() {
   }
 
   guardar();
-  return { base, efectivoDelDia, enCaja, tiendaEf, voleyEf, futbolEf, tiendaTr, voleyTr, futbolTr };
+  return { base, efectivoDelDia, enCaja, salidas, contado, tiendaEf, voleyEf, futbolEf, tiendaTr, voleyTr, futbolTr };
 }
 
 function guardar() {
@@ -531,7 +648,9 @@ function guardar() {
     tiendaTransf: $("tiendaTransf").value,
     conteo: $("conteo").value,
     entregaA: $("entregaA").value,
+    fechaCierre: $("fechaCierre").value,
     reservas,
+    gastos,
   };
   try { localStorage.setItem(CLAVE, JSON.stringify(datos)); } catch (e) {}
 }
@@ -546,12 +665,16 @@ function cargar() {
     $("tiendaTransf").value = datos.tiendaTransf || "";
     $("conteo").value = datos.conteo || "";
     $("entregaA").value = datos.entregaA || "Yina";
+    $("fechaCierre").value = datos.fechaCierre || fechaPorDefecto();
     reservas = (datos.reservas || []).map(nuevaReserva);
+    gastos = (datos.gastos || []).map(nuevoGasto);
   } else {
     $("base").value = "220.000";
+    $("fechaCierre").value = fechaPorDefecto();
     reservas = [nuevaReserva()];
   }
   pintarReservas();
+  pintarGastos();
   calcular();
 }
 
@@ -559,12 +682,17 @@ function resumenTexto() {
   const c = calcular();
   const quien = $("entregaA").value.trim() || "la encargada";
   const lineas = [
-    "*Cierre de caja* - " + $("fecha").textContent,
+    "*Cierre de caja* - " + fechaLegible($("fechaCierre").value),
     "",
     "Base: " + pesos(c.base),
     "Efectivo tienda: " + pesos(c.tiendaEf),
     "Efectivo vóley: " + pesos(c.voleyEf),
     "Efectivo fútbol: " + pesos(c.futbolEf),
+  ];
+  for (const g of gastos) {
+    if (g.valor) lineas.push("Salida: " + (g.concepto || "sin concepto") + " -" + pesos(g.valor));
+  }
+  lineas.push(
     "Debe haber en caja: " + pesos(c.enCaja),
     "",
     "*Entregado a " + quien + ": " + pesos(c.efectivoDelDia) + "*",
@@ -572,7 +700,12 @@ function resumenTexto() {
     "",
     "Transferencias: " + pesos(c.tiendaTr + c.voleyTr + c.futbolTr) +
       " (tienda " + pesos(c.tiendaTr) + ", vóley " + pesos(c.voleyTr) + ", fútbol " + pesos(c.futbolTr) + ")",
-  ];
+  );
+  if ($("conteo").value) {
+    const dif = c.contado - c.enCaja;
+    lineas.push("Conteo en caja: " + pesos(c.contado) +
+      (dif === 0 ? " (cuadra)" : dif > 0 ? " (sobran " + pesos(dif) + ")" : " (faltan " + pesos(-dif) + ")"));
+  }
   return lineas.join("\n");
 }
 
@@ -581,6 +714,14 @@ function resumenTexto() {
   $(id).addEventListener("input", () => { formatearCampo($(id)); calcular(); });
 });
 $("entregaA").addEventListener("input", calcular);
+$("fechaCierre").addEventListener("change", guardar);
+
+$("agregarGasto").addEventListener("click", () => {
+  gastos.push(nuevoGasto());
+  pintarGastos();
+  const conceptos = document.querySelectorAll('[data-campo="concepto"]');
+  conceptos[conceptos.length - 1].focus();
+});
 
 $("agregarReserva").addEventListener("click", () => {
   reservas.push(nuevaReserva());
@@ -631,9 +772,13 @@ function limpiarDia() {
   $("tiendaTransf").value = "";
   $("conteo").value = "";
   $("base").value = base;
+  $("fechaCierre").value = fechaPorDefecto();
   reservas = [nuevaReserva()];
+  gastos = [];
   pintarReservas();
+  pintarGastos();
   calcular();
+  $("avisoGuardar").className = "aviso";
 }
 
 $("fecha").textContent = new Date().toLocaleDateString("es-CO", {
@@ -720,11 +865,14 @@ function plata(valor) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-async function pedirLectura(partes) {
+async function obtenerApp() {
   const { initializeApp, getApps } = await import(FIREBASE_SDK + "firebase-app.js");
-  const { getAI, getGenerativeModel, GoogleAIBackend } = await import(FIREBASE_SDK + "firebase-ai.js");
+  return getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+}
 
-  const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+async function pedirLectura(partes) {
+  const app = await obtenerApp();
+  const { getAI, getGenerativeModel, GoogleAIBackend } = await import(FIREBASE_SDK + "firebase-ai.js");
   const ai = getAI(app, { backend: new GoogleAIBackend() });
 
   let ultimoError;
@@ -823,6 +971,182 @@ $("leerFotos").addEventListener("click", async () => {
 $("fotosPortada").addEventListener("click", () => {
   abrirApp();
   $("archivoFotos").click();
+});
+
+// ---------- Guardar cierres en Firestore e historial ----------
+const CLAVE_HIST = "cierre-caja-historial";
+
+function historialLocal() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_HIST)) || {}; } catch (e) { return {}; }
+}
+
+function guardarLocal(cierre) {
+  const hist = historialLocal();
+  hist[cierre.fecha] = cierre;
+  try { localStorage.setItem(CLAVE_HIST, JSON.stringify(hist)); } catch (e) {}
+}
+
+async function firestore() {
+  const app = await obtenerApp();
+  const fs = await import(FIREBASE_SDK + "firebase-firestore.js");
+  return { db: fs.getFirestore(app), fs };
+}
+
+function cierreActual() {
+  const c = calcular();
+  return {
+    fecha: $("fechaCierre").value,
+    base: c.base,
+    tiendaEfectivo: c.tiendaEf,
+    tiendaTransf: c.tiendaTr,
+    reservas: reservas
+      .filter((r) => r.nombre || r.efectivo || r.transf)
+      .map((r) => ({ nombre: r.nombre.trim(), cancha: r.cancha, efectivo: r.efectivo, transf: r.transf })),
+    conteo: $("conteo").value ? c.contado : null,
+    entregaA: $("entregaA").value.trim(),
+    entregar: c.efectivoDelDia,
+    enCaja: c.enCaja,
+    transferencias: c.tiendaTr + c.voleyTr + c.futbolTr,
+    totalVendido: c.tiendaEf + c.tiendaTr + c.voleyEf + c.voleyTr + c.futbolEf + c.futbolTr,
+    gastos: gastos.filter((g) => g.valor).map((g) => ({ concepto: g.concepto.trim(), valor: g.valor })),
+  };
+}
+
+function avisoGuardar(tipo, texto) {
+  const caja = $("avisoGuardar");
+  caja.className = "aviso " + tipo;
+  caja.textContent = texto;
+}
+
+$("guardarCierre").addEventListener("click", async () => {
+  const cierre = cierreActual();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cierre.fecha)) {
+    avisoGuardar("error", "Escoge la fecha del cierre arriba.");
+    return;
+  }
+
+  // Los gastos van dentro del mismo documento
+  const { gastos: salidas, ...resto } = cierre;
+  const doc = { ...resto, reservas: [...cierre.reservas, ...salidas.map((g) => ({ nombre: g.concepto, cancha: "salida", efectivo: g.valor, transf: 0 }))] };
+
+  guardarLocal(cierre);
+  const boton = $("guardarCierre");
+  boton.disabled = true;
+  boton.textContent = "Guardando…";
+
+  try {
+    const { db, fs } = await firestore();
+    await fs.setDoc(fs.doc(db, "cierres", cierre.fecha), { ...doc, guardado: fs.serverTimestamp() });
+    avisoGuardar("info", "Cierre del " + fechaLegible(cierre.fecha) + " guardado en la base de datos.");
+  } catch (e) {
+    console.error(e);
+    avisoGuardar("error", "Quedó guardado en este celular, pero no se pudo subir a la base de datos. Revisa el internet y vuelve a tocar Guardar.");
+  } finally {
+    boton.disabled = false;
+    boton.textContent = "Guardar cierre";
+  }
+});
+
+// Convierte un documento de Firestore al formato de la app
+function desdeNube(d) {
+  const lista = Array.isArray(d.reservas) ? d.reservas : [];
+  return {
+    ...d,
+    reservas: lista.filter((r) => r.cancha !== "salida"),
+    gastos: lista.filter((r) => r.cancha === "salida").map((r) => ({ concepto: r.nombre, valor: r.efectivo })),
+  };
+}
+
+let cierresHist = {};
+
+async function abrirHistorial() {
+  document.body.classList.remove("en-app");
+  document.body.classList.add("en-historial");
+  window.scrollTo(0, 0);
+
+  cierresHist = {};
+  for (const [fecha, c] of Object.entries(historialLocal())) cierresHist[fecha] = { ...c, enNube: false };
+  pintarHistorial();
+  $("avisoHist").className = "aviso info";
+  $("avisoHist").textContent = "Buscando cierres en la base de datos…";
+
+  try {
+    const { db, fs } = await firestore();
+    const q = fs.query(fs.collection(db, "cierres"), fs.orderBy("fecha", "desc"), fs.limit(120));
+    const res = await fs.getDocs(q);
+    res.forEach((d) => { cierresHist[d.id] = { ...desdeNube(d.data()), enNube: true }; });
+    $("avisoHist").className = "aviso";
+  } catch (e) {
+    console.error(e);
+    $("avisoHist").className = "aviso error";
+    $("avisoHist").textContent = "No se pudo conectar con la base de datos. Se muestran solo los cierres guardados en este celular.";
+  }
+  pintarHistorial();
+}
+
+function pintarHistorial() {
+  const fechas = Object.keys(cierresHist).sort().reverse();
+  const lista = $("listaHist");
+
+  if (!fechas.length) {
+    lista.innerHTML = '<p class="vacio">Todavía no hay cierres guardados. Haz el cierre y toca "Guardar cierre".</p>';
+  } else {
+    lista.innerHTML = fechas.map((f) => {
+      const c = cierresHist[f];
+      const dif = c.conteo == null ? "" : c.conteo - c.enCaja;
+      const estado = dif === "" ? "" : dif === 0 ? " · cuadró" : dif > 0 ? " · sobraron " + pesos(dif) : " · faltaron " + pesos(-dif);
+      return `<button class="dia" data-fecha="${escapar(f)}">
+        <div><b>${escapar(fechaLegible(f))}</b><span>Vendido ${pesos(Number(c.totalVendido) || 0)}${escapar(estado)}${c.enNube ? "" : " · solo en este celular"}</span></div>
+        <div class="valor"><span>Entregado</span><b>${pesos(Number(c.entregar) || 0)}</b></div>
+      </button>`;
+    }).join("");
+  }
+
+  // Resúmenes de la semana y del mes
+  const hoy = new Date();
+  const hace7 = new Date(hoy); hace7.setDate(hoy.getDate() - 6);
+  const desde7 = fechaISO(hace7);
+  const mes = fechaISO(hoy).slice(0, 7);
+  let semE = 0, semV = 0, mesE = 0, mesV = 0;
+  for (const f of fechas) {
+    const c = cierresHist[f];
+    if (f >= desde7) { semE += Number(c.entregar) || 0; semV += Number(c.totalVendido) || 0; }
+    if (f.startsWith(mes)) { mesE += Number(c.entregar) || 0; mesV += Number(c.totalVendido) || 0; }
+  }
+  $("semEntregado").textContent = pesos(semE);
+  $("semVendido").textContent = "Vendido " + pesos(semV);
+  $("mesNombre").textContent = hoy.toLocaleDateString("es-CO", { month: "long" }).replace(/^./, (l) => l.toUpperCase());
+  $("mesEntregado").textContent = pesos(mesE);
+  $("mesVendido").textContent = "Vendido " + pesos(mesV);
+}
+
+$("listaHist").addEventListener("click", (e) => {
+  const boton = e.target.closest(".dia");
+  if (!boton) return;
+  const c = cierresHist[boton.dataset.fecha];
+  if (!c) return;
+
+  $("fechaCierre").value = c.fecha;
+  $("base").value = (Number(c.base) || 0).toLocaleString("es-CO");
+  $("tiendaEfectivo").value = c.tiendaEfectivo ? Number(c.tiendaEfectivo).toLocaleString("es-CO") : "";
+  $("tiendaTransf").value = c.tiendaTransf ? Number(c.tiendaTransf).toLocaleString("es-CO") : "";
+  $("conteo").value = c.conteo == null ? "" : Number(c.conteo).toLocaleString("es-CO");
+  if (c.entregaA) $("entregaA").value = c.entregaA;
+  reservas = (c.reservas || []).map(nuevaReserva);
+  gastos = (c.gastos || []).map(nuevoGasto);
+  if (!reservas.length) reservas = [nuevaReserva()];
+  pintarReservas();
+  pintarGastos();
+  calcular();
+
+  document.body.classList.remove("en-historial");
+  abrirApp();
+});
+
+$("verHistorial").addEventListener("click", abrirHistorial);
+$("volverHist").addEventListener("click", () => {
+  document.body.classList.remove("en-historial");
+  abrirPortada();
 });
 
 if (navigator.userAgent.includes("CierreCajaApp")) document.body.classList.add("en-apk");
