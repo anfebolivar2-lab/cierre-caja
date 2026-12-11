@@ -154,12 +154,77 @@ public class MainActivity extends Activity {
         else super.onBackPressed();
     }
 
+    private static boolean mimePermitido(String mime) {
+        return "image/png".equals(mime) || "image/jpeg".equals(mime)
+                || "application/pdf".equals(mime)
+                || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(mime);
+    }
+
+    private static String nombreLimpio(String nombre) {
+        nombre = nombre == null ? "" : nombre.replace('\\', '/');
+        nombre = nombre.substring(nombre.lastIndexOf('/') + 1).replace("..", "");
+        nombre = nombre.replaceAll("[^\\p{L}\\p{N}._-]", "");
+        if (nombre.length() > 80) nombre = nombre.substring(0, 80);
+        return nombre.isEmpty() ? "cierre" : nombre;
+    }
+
+    // Abre WhatsApp con el archivo adjunto: en el chat de ese número, o con la lista de contactos si no hay número
+    private void abrirWhatsapp(Uri archivo, String mime, String numero) {
+        String[] paquetes = { "com.whatsapp", "com.whatsapp.w4b" };
+        for (String paquete : paquetes) {
+            Intent enviar = new Intent(Intent.ACTION_SEND);
+            enviar.setType(mime);
+            enviar.setPackage(paquete);
+            enviar.putExtra(Intent.EXTRA_STREAM, archivo);
+            if (!numero.isEmpty()) enviar.putExtra("jid", numero + "@s.whatsapp.net");   // vacío: WhatsApp deja escoger el contacto
+            enviar.setClipData(ClipData.newRawUri("", archivo));
+            enviar.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivity(enviar);
+                return;
+            } catch (ActivityNotFoundException ignored) {
+            }
+        }
+        Toast.makeText(this, "No se encontró WhatsApp en este celular.", Toast.LENGTH_LONG).show();
+    }
+
     private class Puente {
         @JavascriptInterface
         public void copiar(String texto) {
             if (!paginaConfiable) return;
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("Cierre de caja", texto));
+        }
+
+        // Guarda el archivo en Descargas y abre el chat de WhatsApp de ese número con el archivo adjunto
+        @JavascriptInterface
+        public boolean enviarWhatsapp(String nombre, String mime, String base64, String numero) {
+            try {
+                if (!paginaConfiable) return false;
+                if (!mimePermitido(mime)) return false;
+                if (numero == null || !(numero.isEmpty() || numero.matches("[0-9]{11,15}"))) return false;
+                if (base64 == null || base64.length() > 15 * 1024 * 1024) return false;
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
+                final String nombreSeguro = nombreLimpio(nombre);
+                byte[] datos = Base64.decode(base64, Base64.DEFAULT);
+                if (datos.length > 15 * 1024 * 1024) return false;
+
+                ContentValues valores = new ContentValues();
+                valores.put(MediaStore.Downloads.DISPLAY_NAME, nombreSeguro);
+                valores.put(MediaStore.Downloads.MIME_TYPE, mime);
+                valores.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                final Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, valores);
+                if (uri == null) return false;
+                try (OutputStream salida = getContentResolver().openOutputStream(uri)) {
+                    salida.write(datos);
+                }
+                final String destino = numero;
+                final String tipo = mime;
+                runOnUiThread(() -> abrirWhatsapp(uri, tipo, destino));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
 
         // Guarda la imagen, el PDF o el Excel en Descargas y ofrece compartirlo
