@@ -1024,6 +1024,7 @@ $("leerFotos").addEventListener("click", async () => {
     const detalle = String((e && (e.message || e.code)) || e).slice(0, 400);
     let pista = "";
     if (!navigator.onLine) pista = "Parece que no hay conexión.";
+    else if (/App Check/i.test(detalle)) pista = "En Firebase, App Check está bloqueando a AI Logic: hay que quitarle la aplicación obligatoria.";
     else if (/API has not been used|SERVICE_DISABLED|firebasevertexai|not enabled/i.test(detalle)) pista = "Falta activar AI Logic (Gemini Developer API) en Firebase.";
     else if (/not found|404/i.test(detalle)) pista = "El modelo de Gemini no está disponible.";
     else if (/quota|429|RESOURCE_EXHAUSTED/i.test(detalle)) pista = "Se pasó el límite gratis de hoy; intenta más tarde.";
