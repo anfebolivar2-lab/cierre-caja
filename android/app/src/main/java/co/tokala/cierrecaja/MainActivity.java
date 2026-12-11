@@ -35,6 +35,15 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private ValueCallback<Uri[]> esperaFotos;
+    private volatile boolean paginaConfiable;
+
+    private boolean esPaginaConfiable(Uri uri) {
+        return uri != null
+                && "https".equalsIgnoreCase(uri.getScheme())
+                && "anfebolivar2-lab.github.io".equalsIgnoreCase(uri.getHost())
+                && uri.getPath() != null
+                && uri.getPath().startsWith("/cierre-caja");
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,6 +58,11 @@ public class MainActivity extends Activity {
         WebSettings ajustes = web.getSettings();
         ajustes.setJavaScriptEnabled(true);
         ajustes.setDomStorageEnabled(true);
+        ajustes.setAllowFileAccess(false);
+        ajustes.setAllowFileAccessFromFileURLs(false);
+        ajustes.setAllowUniversalAccessFromFileURLs(false);
+        ajustes.setAllowContentAccess(true);
+        ajustes.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         ajustes.setCacheMode(WebSettings.LOAD_DEFAULT);
         ajustes.setUserAgentString(ajustes.getUserAgentString() + " CierreCajaApp");
 
@@ -56,10 +70,17 @@ public class MainActivity extends Activity {
 
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                paginaConfiable = esPaginaConfiable(Uri.parse(url));
+                super.onPageStarted(view, url, favicon);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (uri.toString().startsWith(URL_APP)) return false;
-                // WhatsApp, GitHub y otros enlaces se abren por fuera
+                if (esPaginaConfiable(uri)) return false;
+                String scheme = uri.getScheme();
+                if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return true;
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 } catch (ActivityNotFoundException ignored) {
@@ -136,6 +157,7 @@ public class MainActivity extends Activity {
     private class Puente {
         @JavascriptInterface
         public void copiar(String texto) {
+            if (!paginaConfiable) return;
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("Cierre de caja", texto));
         }
@@ -144,12 +166,24 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean guardarArchivo(String nombre, String mime, String base64) {
             try {
+                if (!paginaConfiable) return false;
+                if (!("image/png".equals(mime) || "image/jpeg".equals(mime)
+                        || "application/pdf".equals(mime)
+                        || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(mime))) return false;
+                if (base64 == null || base64.length() > 15 * 1024 * 1024) return false;
+                nombre = nombre == null ? "" : nombre.replace('\\', '/');
+                nombre = nombre.substring(nombre.lastIndexOf('/') + 1).replace("..", "");
+                nombre = nombre.replaceAll("[^\\p{L}\\p{N}._-]", "");
+                if (nombre.length() > 80) nombre = nombre.substring(0, 80);
+                if (nombre.isEmpty()) nombre = "cierre";
+                final String nombreSeguro = nombre;
                 byte[] datos = Base64.decode(base64, Base64.DEFAULT);
+                if (datos.length > 15 * 1024 * 1024) return false;
                 Uri uri;
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ContentValues valores = new ContentValues();
-                    valores.put(MediaStore.Downloads.DISPLAY_NAME, nombre);
+                    valores.put(MediaStore.Downloads.DISPLAY_NAME, nombreSeguro);
                     valores.put(MediaStore.Downloads.MIME_TYPE, mime);
                     valores.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
                     uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, valores);
@@ -159,7 +193,8 @@ public class MainActivity extends Activity {
                     }
                 } else {
                     File carpeta = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-                    File archivo = new File(carpeta, nombre);
+                    if (carpeta == null) return false;
+                    File archivo = new File(carpeta, nombreSeguro);
                     try (FileOutputStream salida = new FileOutputStream(archivo)) {
                         salida.write(datos);
                     }
@@ -168,14 +203,14 @@ public class MainActivity extends Activity {
 
                 final Uri compartir = uri;
                 runOnUiThread(() -> {
-                    Toast.makeText(MainActivity.this, "Guardado en Descargas: " + nombre, Toast.LENGTH_LONG).show();
+                    Toast.makeText(MainActivity.this, "Guardado en Descargas: " + nombreSeguro, Toast.LENGTH_LONG).show();
                     if (compartir != null) {
                         Intent enviar = new Intent(Intent.ACTION_SEND);
                         enviar.setType(mime);
                         enviar.putExtra(Intent.EXTRA_STREAM, compartir);
                         enviar.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         try {
-                            startActivity(Intent.createChooser(enviar, "Compartir " + nombre));
+                            startActivity(Intent.createChooser(enviar, "Compartir " + nombreSeguro));
                         } catch (ActivityNotFoundException ignored) {
                         }
                     }
