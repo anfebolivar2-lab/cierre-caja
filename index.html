@@ -1064,9 +1064,9 @@ function historialLocal() {
   try { return JSON.parse(localStorage.getItem(CLAVE_HIST)) || {}; } catch (e) { return {}; }
 }
 
-function guardarLocal(cierre) {
+function guardarLocal(cierre, pendiente = true) {
   const hist = historialLocal();
-  hist[cierre.fecha] = cierre;
+  hist[cierre.fecha] = { ...cierre, pendiente };
   try { localStorage.setItem(CLAVE_HIST, JSON.stringify(hist)); } catch (e) {}
 }
 
@@ -1121,6 +1121,7 @@ $("guardarCierre").addEventListener("click", async () => {
   try {
     const { db, fs } = await firestore();
     await fs.setDoc(fs.doc(db, "cierres", cierre.fecha), { ...doc, guardado: fs.serverTimestamp() });
+    guardarLocal(cierre, false);
     avisoGuardar("info", "Cierre del " + fechaLegible(cierre.fecha) + " guardado en la base de datos.");
   } catch (e) {
     console.error(e);
@@ -1158,7 +1159,11 @@ async function abrirHistorial() {
     const { db, fs } = await firestore();
     const q = fs.query(fs.collection(db, "cierres"), fs.orderBy("fecha", "desc"), fs.limit(120));
     const res = await fs.getDocs(q);
-    res.forEach((d) => { cierresHist[d.id] = { ...desdeNube(d.data()), enNube: true }; });
+    res.forEach((d) => {
+      // Si este celular tiene un cierre de ese día que no alcanzó a subir, es el más nuevo: no se tapa
+      if (cierresHist[d.id] && cierresHist[d.id].pendiente) return;
+      cierresHist[d.id] = { ...desdeNube(d.data()), enNube: true };
+    });
     $("avisoHist").className = "aviso";
   } catch (e) {
     console.error(e);
