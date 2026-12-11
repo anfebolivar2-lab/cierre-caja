@@ -968,8 +968,8 @@ const firebaseConfig = {
   measurementId: "G-1TBK3KW40Q",
 };
 const FIREBASE_SDK = "https://www.gstatic.com/firebasejs/13.5.0/";
-// "latest" siempre apunta al modelo Flash vigente; los otros quedan de respaldo
-const MODELOS = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+// 2.5 Flash obedece "sin pensar" y es el más rápido; si no está, se usan los "latest" de respaldo
+const MODELOS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest"];
 
 const INSTRUCCIONES = `Eres el asistente de cierre de caja de una tienda con canchas de vóley y fútbol en Colombia.
 Te llegan varias fotos del mismo día: puede haber pantallazos del sistema de la tienda y hojas de cuaderno escritas a mano con las reservas.
@@ -1043,6 +1043,7 @@ async function obtenerApp() {
   return getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 }
 
+let modeloUsado = "";
 async function pedirLectura(partes) {
   const app = await obtenerApp();
   const { getAI, getGenerativeModel, GoogleAIBackend } = await import(FIREBASE_SDK + "firebase-ai.js");
@@ -1068,6 +1069,7 @@ async function pedirLectura(partes) {
     for (let intento = 0; intento < 3; intento++) {
       try {
         const resultado = await modelo.generateContent([INSTRUCCIONES, ...partes]);
+        modeloUsado = nombre + (rapido ? "" : " (con pensamiento)");
         return leerJson(resultado.response.text());
       } catch (e) {
         const msg = String((e && e.message) || e);
@@ -1123,7 +1125,7 @@ function aplicarLectura(datos) {
   for (const d of datos.dudas || []) alertas.push(String(d));
 
   let html = "<b>Listo:</b> leí " + leidas.length + " reservas de " + fotosElegidas.length +
-    " foto(s). Entregar: <b>" + pesos(c.efectivoDelDia) + "</b>. Revisa los datos de abajo antes de entregar.";
+    " foto(s) con " + escapar(modeloUsado) + ". Entregar: <b>" + pesos(c.efectivoDelDia) + "</b>. Revisa los datos de abajo antes de entregar.";
   if (alertas.length) html += "<ul>" + alertas.map((a) => "<li>" + escapar(a) + "</li>").join("") + "</ul>";
   aviso(alertas.length ? "error" : "info", html);
 }
