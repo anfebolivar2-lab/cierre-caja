@@ -3,3 +3,4 @@ android/build/
 android/app/build/
 android/local.properties
 *.iml
+android/app/cierre-nuevo.keystore

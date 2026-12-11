@@ -9,25 +9,33 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId 'co.tokala.cierrecaja'
+        applicationId 'co.tokala.cierrecaja.v2'
         minSdk 23
         targetSdk 34
         versionCode numero
         versionName "1.${numero}"
     }
 
+    // Firma NUEVA: sale de los secretos de GitHub (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD).
+    // La firma vieja (cierre.keystore) quedó expuesta en el repositorio y ya no se usa para compilar.
+    def keystoreNuevo = file('cierre-nuevo.keystore')
     signingConfigs {
         release {
-            storeFile file('cierre.keystore')
-            storePassword 'cierrecaja'
-            keyAlias 'cierre'
-            keyPassword 'cierrecaja'
+            if (keystoreNuevo.exists()) {
+                storeFile keystoreNuevo
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
+            if (!keystoreNuevo.exists()) {
+                throw new GradleException('Falta la firma nueva: crea los 4 secretos de GitHub (ver README).')
+            }
             signingConfig signingConfigs.release
         }
     }
