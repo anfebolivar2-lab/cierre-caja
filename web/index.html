@@ -216,6 +216,17 @@
   .hero-abajo { padding: 22px 18px; }
   .hero-abajo h2 { font-size: 30px; margin: 0 0 6px; }
   .hero-abajo > p { color: var(--suave); margin: 0 0 18px; }
+  .recibio-campo {
+    padding: 14px; margin: 0 0 18px; border: 1px solid var(--borde);
+    border-radius: 16px; background: #0c0f0d;
+  }
+  .recibio-campo label { display: block; margin: 0 0 8px; font-weight: 700; }
+  .recibio-campo input {
+    width: 100%; min-height: 52px; padding: 13px 14px; border-radius: 12px;
+    border: 1px solid var(--borde); background: var(--tarjeta); color: var(--texto);
+    font: inherit; font-size: 17px;
+  }
+  .recibio-campo small { display: block; margin-top: 8px; color: var(--suave); line-height: 1.4; }
   .btn-entrar {
     width: 100%; border: none; border-radius: 14px; padding: 17px;
     background: var(--verde); color: #0b1a0c; font-size: 18px; font-weight: 800; cursor: pointer;
@@ -311,6 +322,11 @@
       <div class="hero-abajo">
         <h2>Bienvenido</h2>
         <p>Cuadra la caja del día sin perderte en las cuentas.</p>
+        <div class="recibio-campo">
+          <label for="recibioPor">Recibe hoy</label>
+          <input id="recibioPor" type="text" maxlength="40" autocomplete="off" placeholder="Escribe tu nombre">
+          <small>Quien recibe la plata escribe aquí su nombre. La jefe lo verá en el cierre.</small>
+        </div>
         <button class="btn-entrar" id="entrar">Hacer el cierre de hoy</button>
 
         <div class="separador">O TAMBIÉN</div>
@@ -781,6 +797,7 @@ function datosFormulario() {
     tiendaTransf: $("tiendaTransf").value,
     conteo: $("conteo").value,
     entregaA: $("entregaA").value,
+    recibioPor: $("recibioPor").value.trim().slice(0, 40),
     fechaCierre: $("fechaCierre").value,
     reservas,
     gastos,
@@ -811,6 +828,7 @@ function cargar() {
     $("tiendaTransf").value = datos.tiendaTransf || "";
     $("conteo").value = datos.conteo || "";
     $("entregaA").value = datos.entregaA || "Yina";
+    $("recibioPor").value = (datos.recibioPor || "").slice(0, 40);
     $("fechaCierre").value = datos.fechaCierre || fechaPorDefecto();
     reservas = (datos.reservas || []).map(nuevaReserva);
     gastos = (datos.gastos || []).map(nuevoGasto);
@@ -860,6 +878,7 @@ function resumenTexto() {
   $(id).addEventListener("input", () => { formatearCampo($(id)); calcular(); });
 });
 $("entregaA").addEventListener("input", calcular);
+$("recibioPor").addEventListener("input", () => { guardar(); cambioUsuario(); });
 $("fechaCierre").addEventListener("change", () => { guardar(); cambioUsuario(); });
 
 $("agregarGasto").addEventListener("click", () => {
@@ -922,6 +941,7 @@ async function limpiarDia() {
   $("tiendaEfectivo").value = "";
   $("tiendaTransf").value = "";
   $("conteo").value = "";
+  $("recibioPor").value = "";
   $("base").value = base;
   $("fechaCierre").value = fechaPorDefecto();
   reservas = [nuevaReserva()];
@@ -1181,6 +1201,7 @@ function cierreActual() {
       .map((r) => ({ nombre: r.nombre.trim(), cancha: r.cancha, efectivo: r.efectivo, transf: r.transf })),
     conteo: $("conteo").value ? c.contado : null,
     entregaA: $("entregaA").value.trim(),
+    recibioPor: $("recibioPor").value.trim().slice(0, 40),
     entregar: c.efectivoDelDia,
     enCaja: c.enCaja,
     transferencias: c.tiendaTr + c.voleyTr + c.futbolTr,
@@ -1338,9 +1359,13 @@ function mostrarPanelDia(fecha, texto = "") {
   const filasReservas = reservasDia.length ? reservasDia.map((r) => `<li>${escapar(r.nombre || "Sin nombre")} · ${escapar(r.cancha || "Cancha")} · efectivo ${pesos(Number(r.efectivo) || 0)} · transf. ${pesos(Number(r.transf) || 0)}</li>`).join("") : "<li>Sin reservas</li>";
   const filasGastos = gastosDia.length ? gastosDia.map((g) => `<li>${escapar(g.concepto || "Sin concepto")} · ${pesos(Number(g.valor) || 0)}</li>`).join("") : "<li>Sin gastos</li>";
   const contado = c.conteo == null ? "No registrado" : pesos(Number(c.conteo) || 0);
+  const recibioPor = String(c.recibioPor || "").trim().slice(0, 40);
+  const lineaRecibio = recibioPor
+    ? `<p style="color:var(--verde);font-weight:700">Recibió: ${escapar(recibioPor)}</p>`
+    : '<p style="color:#e6b85c;font-weight:700">Sin recibir</p>';
   const diferencia = c.conteo == null ? "" : Number(c.conteo) - (Number(c.enCaja) || 0);
   const estado = c.conteo == null ? "Sin conteo" : diferencia === 0 ? "Cuadró" : diferencia > 0 ? "Sobraron " + pesos(diferencia) : "Faltaron " + pesos(-diferencia);
-  panel.innerHTML = `<h2>Ver día</h2><p><b>${escapar(fechaLegible(fecha))}</b></p>
+  panel.innerHTML = `<h2>Ver día</h2><p><b>${escapar(fechaLegible(fecha))}</b></p>${lineaRecibio}
     <h3>Ventas de la tienda</h3><p>Efectivo: ${pesos(Number(c.tiendaEfectivo) || 0)} · Transferencia: ${pesos(Number(c.tiendaTransf) || 0)}</p>
     <h3>Reservas</h3><ul>${filasReservas}</ul><p>Total de canchas: ${pesos(totalCanchas)}</p>
     <h3>Gastos</h3><ul>${filasGastos}</ul>
@@ -1433,8 +1458,10 @@ function pintarHistorial() {
       const c = cierresHist[f];
       const dif = c.conteo == null ? "" : c.conteo - c.enCaja;
       const estado = dif === "" ? "" : dif === 0 ? " · cuadró" : dif > 0 ? " · sobraron " + pesos(dif) : " · faltaron " + pesos(-dif);
+      const recibioPor = String(c.recibioPor || "").trim().slice(0, 40);
+      const estadoRecibio = recibioPor ? " · Recibió: " + recibioPor : " · Sin recibir";
       return `<button class="dia" data-fecha="${escapar(f)}" aria-label="Abrir cierre del ${escapar(fechaLegible(f))}">
-        <div><b>${escapar(fechaLegible(f))}</b><span>Vendido ${pesos(Number(c.totalVendido) || 0)}${escapar(estado)}${c.enNube ? "" : " · solo en este celular"}</span></div>
+        <div><b>${escapar(fechaLegible(f))}</b><span>Vendido ${pesos(Number(c.totalVendido) || 0)}${escapar(estado)}${escapar(estadoRecibio)}${c.enNube ? "" : " · solo en este celular"}</span></div>
         <div class="valor"><span>Entregado</span><b>${pesos(Number(c.entregar) || 0)}</b></div>
       </button>`;
     }).join("");
@@ -1476,6 +1503,7 @@ async function abrirCierreParaEditar(fecha) {
   $("tiendaTransf").value = c.tiendaTransf ? Number(c.tiendaTransf).toLocaleString("es-CO") : "";
   $("conteo").value = c.conteo == null ? "" : Number(c.conteo).toLocaleString("es-CO");
   if (c.entregaA) $("entregaA").value = c.entregaA;
+  $("recibioPor").value = String(c.recibioPor || "").trim().slice(0, 40);
   reservas = (c.reservas || []).map(nuevaReserva);
   gastos = (c.gastos || []).map(nuevoGasto);
   if (!reservas.length) reservas = [nuevaReserva()];
