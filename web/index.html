@@ -463,6 +463,13 @@
       <button class="btn btn-secundario" data-formato="excel">Excel</button>
     </div>
     <div class="aviso" id="avisoExportar"></div>
+    <div id="panelWhatsapp" hidden style="margin-top:12px">
+      <label for="numeroWhatsapp">Enviar por WhatsApp (número)</label>
+      <input id="numeroWhatsapp" type="tel" inputmode="tel" autocomplete="off" placeholder="Ej. 300 123 4567" maxlength="20">
+      <button type="button" class="btn btn-leer" id="enviarWhatsapp" style="margin-top:8px">Enviar por WhatsApp</button>
+      <button type="button" class="btn btn-secundario" id="compartirArchivo" hidden>Compartir el archivo (elegir contacto)</button>
+      <div class="aviso" id="avisoWhatsapp"></div>
+    </div>
   </section>
 
   <section class="tarjeta">
@@ -1598,7 +1605,14 @@ function avisoExportar(tipo, texto) {
 }
 
 // En el APK se guarda con Android; en el navegador se descarga normal
+let ultimoArchivo = null;
+
 function entregarArchivo(nombre, mime, base64) {
+  ultimoArchivo = { nombre, mime, base64 };
+  $("panelWhatsapp").hidden = false;
+  $("avisoWhatsapp").className = "aviso";
+  $("compartirArchivo").hidden = !puedeCompartirArchivo();
+  try { $("numeroWhatsapp").value = localStorage.getItem("cierre-caja-whatsapp-numero") || $("numeroWhatsapp").value; } catch (e) {}
   if (window.AndroidApp) {
     if (typeof window.AndroidApp.guardarArchivo !== "function") {
       avisoExportar("error", "Para descargar desde la app, instala el APK nuevo (botón APK Android en la portada).");
@@ -1621,6 +1635,62 @@ function entregarArchivo(nombre, mime, base64) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
   avisoExportar("info", "Descargando " + nombre + ".");
 }
+
+// ---------- Enviar por WhatsApp ----------
+function numeroWhatsapp(texto) {
+  let n = String(texto || "").replace(/\D/g, "");
+  if (n.length === 10 && n.startsWith("3")) n = "57" + n;   // celular de Colombia
+  if (n.length < 11 || n.length > 15) return "";
+  return n;
+}
+
+function archivoParaCompartir() {
+  if (!ultimoArchivo) return null;
+  const bytes = Uint8Array.from(atob(ultimoArchivo.base64), (ch) => ch.charCodeAt(0));
+  return new File([bytes], ultimoArchivo.nombre, { type: ultimoArchivo.mime });
+}
+
+function puedeCompartirArchivo() {
+  try {
+    if (window.AndroidApp || !navigator.share || !navigator.canShare || !ultimoArchivo) return false;
+    return navigator.canShare({ files: [archivoParaCompartir()] });
+  } catch (e) { return false; }
+}
+
+function avisoWhatsapp(tipo, texto) {
+  const caja = $("avisoWhatsapp");
+  caja.className = "aviso " + tipo;
+  caja.textContent = texto;
+}
+
+$("enviarWhatsapp").addEventListener("click", () => {
+  const numero = numeroWhatsapp($("numeroWhatsapp").value);
+  if (!numero) { avisoWhatsapp("error", "Escribe el número completo, por ejemplo 300 123 4567."); return; }
+  if (!ultimoArchivo) { avisoWhatsapp("error", "Primero toca Imagen, PDF o Excel."); return; }
+  try { localStorage.setItem("cierre-caja-whatsapp-numero", $("numeroWhatsapp").value.trim()); } catch (e) {}
+  const c = cierreActual();
+  const mensaje = "Cierre de caja del " + fechaLegible(c.fecha) + "\nVendido: " + pesos(c.totalVendido) +
+    "\nEntregar: " + pesos(c.entregar) + (c.entregaA ? " a " + c.entregaA : "") + "\nArchivo: " + ultimoArchivo.nombre;
+  const a = document.createElement("a");
+  a.href = "https://wa.me/" + numero + "?text=" + encodeURIComponent(mensaje);
+  a.target = "_blank";
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  avisoWhatsapp("info", "Se abrió WhatsApp con ese número. Toca el clip (📎) y adjunta " + ultimoArchivo.nombre + " desde Descargas.");
+});
+
+$("compartirArchivo").addEventListener("click", async () => {
+  try {
+    const archivo = archivoParaCompartir();
+    if (!archivo) return;
+    await navigator.share({ files: [archivo], title: "Cierre de caja" });
+    avisoWhatsapp("info", "Listo, compartido.");
+  } catch (e) {
+    if (e && e.name !== "AbortError") avisoWhatsapp("error", "No se pudo compartir el archivo desde este navegador.");
+  }
+});
 
 async function exportar(formato) {
   if (formato === "imagen") {
