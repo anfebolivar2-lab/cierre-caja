@@ -1028,13 +1028,16 @@ Devuelve SOLO un JSON con esta forma:
   "base": número o null,
   "tiendaEfectivo": número o null,
   "tiendaTransferencia": número o null,
+  "tiendaTotal": número o null,
   "reservas": [ { "nombre": texto, "cancha": "voley" o "futbol", "efectivo": número, "transferencia": número } ],
   "totalesEscritos": { "voley": número o null, "futbol": número o null },
   "dudas": [ texto ]
 }
 
 Reglas:
-- tiendaEfectivo y tiendaTransferencia salen del sistema de la tienda (tarjetas "Efectivo" y "Transferencia" o "Cobrado por método"). No uses el total de ingresos.
+- tiendaEfectivo y tiendaTransferencia salen del sistema de la tienda (tarjetas "Efectivo" y "Transferencia", "Cobrado por método", o en la ventana "Cerrar caja" las líneas "+ Cobrado en efectivo" y "Transferencia"). No uses el total de ingresos como efectivo.
+- tiendaTotal es el total de ingresos o ventas de la tienda ("Ingresos", "Cobrado por vendedor") si aparece; sirve para verificar que efectivo + transferencia lo sumen.
+- Si solo hay capturas de la tienda y ninguna hoja de cuaderno, deja "reservas" como lista vacía.
 - base es el saldo inicial de la caja si aparece.
 - En "reservas" pon cada reserva una sola vez. "fut", "full" o "fútbol" es futbol; "voley" o "vóley" es voley.
 - Si una reserva pagó una parte en efectivo y otra por transferencia (por ejemplo "mitad 30.000 / 30.000 efectivo"), separa los dos valores.
@@ -1148,13 +1151,15 @@ function aplicarLectura(datos) {
   if (datos.tiendaTransferencia != null) $("tiendaTransf").value = plata(datos.tiendaTransferencia).toLocaleString("es-CO");
 
   const leidas = Array.isArray(datos.reservas) ? datos.reservas : [];
-  reservas = leidas.map((r) => nuevaReserva({
-    nombre: String(r.nombre || "").slice(0, 60),
-    cancha: r.cancha === "futbol" ? "futbol" : "voley",
-    efectivo: plata(r.efectivo),
-    transf: plata(r.transferencia),
-  }));
-  if (!reservas.length) reservas = [nuevaReserva()];
+  // Solo se reemplazan las reservas si las fotos trajeron reservas: una captura de la tienda no borra las que ya escribiste
+  if (leidas.length) {
+    reservas = leidas.map((r) => nuevaReserva({
+      nombre: String(r.nombre || "").slice(0, 60),
+      cancha: r.cancha === "futbol" ? "futbol" : "voley",
+      efectivo: plata(r.efectivo),
+      transf: plata(r.transferencia),
+    }));
+  }
 
   pintarReservas();
   const c = calcular();
@@ -1169,6 +1174,10 @@ function aplicarLectura(datos) {
   }
   if (escritos.futbol && plata(escritos.futbol) !== futbol) {
     alertas.push("El cuaderno dice fútbol " + pesos(plata(escritos.futbol)) + ", pero las reservas suman " + pesos(futbol) + ".");
+  }
+  if (datos.tiendaTotal) {
+    const suma = c.tiendaEf + c.tiendaTr;
+    if (plata(datos.tiendaTotal) !== suma) alertas.push("El total de la tienda en la foto es " + pesos(plata(datos.tiendaTotal)) + ", pero efectivo + transferencia suman " + pesos(suma) + ". Revisa esos dos valores.");
   }
   for (const d of datos.dudas || []) alertas.push(String(d));
 
