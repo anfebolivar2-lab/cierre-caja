@@ -78,6 +78,12 @@
     padding: 10px;
     margin-bottom: 10px;
   }
+  .reserva-horario { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+  .reserva-horario input { flex: 0 0 130px; }
+  .reserva-horario .pista { color: var(--suave); font-size: 14px; }
+  .btn-mini { background: var(--verde); color: #0f1210; border: 0; border-radius: 8px; padding: 5px 10px; font-weight: 700; font-size: 13px; margin-left: 4px; }
+  details.tarifas { margin-bottom: 12px; }
+  details.tarifas summary { color: var(--suave); font-size: 14px; cursor: pointer; }
   .reserva-top { display: flex; gap: 8px; margin-bottom: 8px; }
   .reserva-top input { flex: 2; }
   .reserva-top select { flex: 1; }
@@ -428,6 +434,14 @@
 
   <section class="tarjeta">
     <h2>Reservas de canchas</h2>
+    <details class="tarifas">
+      <summary>Tarifa por hora (opcional)</summary>
+      <p class="nota">Si pones cuánto cobras por hora, al escribir el horario de una reserva (ej: 7-9) la app te sugiere el valor. Solo sugiere: tú decides qué anotar.</p>
+      <div class="fila">
+        <div><label>Vóley por hora</label><div class="plata"><input id="tarifaVoley" inputmode="numeric" placeholder="0"></div></div>
+        <div><label>Fútbol por hora</label><div class="plata"><input id="tarifaFutbol" inputmode="numeric" placeholder="0"></div></div>
+      </div>
+    </details>
     <div id="listaReservas"></div>
     <div class="aviso" id="avisoCancha"></div>
     <button class="btn btn-agregar" id="agregarReserva">+ Agregar reserva</button>
@@ -625,7 +639,60 @@ function nuevaReserva(datos = {}) {
     cancha: ["voley", "futbol", ""].includes(datos.cancha) ? datos.cancha : (Object.keys(datos).length ? "voley" : ""),
     efectivo: datos.efectivo || 0,
     transf: datos.transf || 0,
+    horario: String(datos.horario || "").slice(0, 20),
   };
+}
+
+// Tarifa por hora (opcional): solo sugiere el valor, nunca lo cambia sola
+const CLAVE_TARIFAS = "cierre-caja-tarifas";
+
+function tarifas() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_TARIFAS)) || {}; } catch (e) { return {}; }
+}
+
+// "7-9" -> 2, "7 a 10" -> 3, "8:30-10" -> 1.5, "11-1" -> 2
+function horasDeHorario(texto) {
+  const m = String(texto || "").toLowerCase().match(/^\s*(\d{1,2})(?::(\d{2}))?\s*(?:-|a|–|hasta)\s*(\d{1,2})(?::(\d{2}))?\s*$/);
+  if (!m) return 0;
+  const ini = Number(m[1]) + (Number(m[2] || 0) / 60);
+  let fin = Number(m[3]) + (Number(m[4] || 0) / 60);
+  if (fin === ini) return 0;
+  if (fin < ini) fin += 12;
+  const horas = fin - ini;
+  return horas > 0 && horas <= 12 ? horas : 0;
+}
+
+function pistaTarifa(r) {
+  const tarifa = Number(tarifas()[r.cancha]) || 0;
+  const horas = horasDeHorario(r.horario);
+  if (!tarifa || !horas) return null;
+  return { horas, tarifa, total: Math.round(horas * tarifa) };
+}
+
+function refrescarPistas() {
+  document.querySelectorAll("#listaReservas .reserva").forEach((caja, i) => {
+    const r = reservas[i];
+    const sitio = caja.querySelector('[data-campo="pista"]');
+    if (!r || !sitio) return;
+    const p = pistaTarifa(r);
+    if (!p) { sitio.innerHTML = ""; return; }
+    const horasTxt = String(Math.round(p.horas * 100) / 100).replace(".", ",");
+    const resto = p.total - r.transf;
+    let html = escapar(horasTxt + " h × " + pesos(p.tarifa) + " = " + pesos(p.total));
+    if (r.transf > 0 && resto > 0 && r.efectivo !== resto) {
+      html += ` <button type="button" class="btn-mini" data-resto="${resto}">Poner ${escapar(pesos(resto))} en efectivo</button>`;
+    } else if (!r.transf && !r.efectivo) {
+      html += ` <button type="button" class="btn-mini" data-resto="${p.total}">Poner ${escapar(pesos(p.total))} en efectivo</button>`;
+    }
+    sitio.innerHTML = html;
+    const boton = sitio.querySelector("[data-resto]");
+    if (boton) boton.addEventListener("click", () => {
+      r.efectivo = Number(boton.dataset.resto);
+      caja.querySelector('[data-campo="efectivo"]').value = r.efectivo.toLocaleString("es-CO");
+      calcular();
+      cambioUsuario();
+    });
+  });
 }
 
 function pintarReservas() {
@@ -645,6 +712,10 @@ function pintarReservas() {
         </select>
         <button class="quitar" title="Quitar">×</button>
       </div>
+      <div class="reserva-horario">
+        <input placeholder="Horario (ej: 7-9)" data-campo="horario" maxlength="20" autocomplete="off">
+        <span class="pista" data-campo="pista"></span>
+      </div>
       <div class="fila">
         <div>
           <label>Efectivo</label>
@@ -661,6 +732,9 @@ function pintarReservas() {
     const efectivo = caja.querySelector('[data-campo="efectivo"]');
     const transf = caja.querySelector('[data-campo="transf"]');
 
+    const horario = caja.querySelector('[data-campo="horario"]');
+    horario.value = r.horario || "";
+    horario.addEventListener("input", () => { r.horario = horario.value; refrescarPistas(); guardar(); });
     nombre.value = r.nombre;
     cancha.value = r.cancha;
     cancha.classList.toggle("sin-cancha", !r.cancha);
@@ -668,9 +742,9 @@ function pintarReservas() {
     transf.value = r.transf ? r.transf.toLocaleString("es-CO") : "";
 
     nombre.addEventListener("input", () => { r.nombre = nombre.value; guardar(); });
-    cancha.addEventListener("change", () => { r.cancha = cancha.value; cancha.classList.remove("sin-cancha"); calcular(); });
+    cancha.addEventListener("change", () => { r.cancha = cancha.value; cancha.classList.remove("sin-cancha"); refrescarPistas(); calcular(); });
     efectivo.addEventListener("input", () => { formatearCampo(efectivo); r.efectivo = aNumero(efectivo.value); calcular(); });
-    transf.addEventListener("input", () => { formatearCampo(transf); r.transf = aNumero(transf.value); calcular(); });
+    transf.addEventListener("input", () => { formatearCampo(transf); r.transf = aNumero(transf.value); refrescarPistas(); calcular(); });
 
     caja.querySelector(".quitar").addEventListener("click", () => {
       reservas.splice(i, 1);
@@ -681,6 +755,7 @@ function pintarReservas() {
 
     lista.appendChild(caja);
   });
+  refrescarPistas();
 }
 
 function pintarGastos() {
@@ -913,6 +988,22 @@ function resumenTexto() {
       (dif === 0 ? " (cuadra)" : dif > 0 ? " (sobran " + pesos(dif) + ")" : " (faltan " + pesos(-dif) + ")"));
   }
   return lineas.join("\n");
+}
+
+// Tarifas por hora (se guardan solo en este celular)
+{
+  const t = tarifas();
+  $("tarifaVoley").value = t.voley ? Number(t.voley).toLocaleString("es-CO") : "";
+  $("tarifaFutbol").value = t.futbol ? Number(t.futbol).toLocaleString("es-CO") : "";
+  [["tarifaVoley", "voley"], ["tarifaFutbol", "futbol"]].forEach(([id, cancha]) => {
+    $(id).addEventListener("input", () => {
+      formatearCampo($(id));
+      const actual = tarifas();
+      actual[cancha] = aNumero($(id).value);
+      try { localStorage.setItem(CLAVE_TARIFAS, JSON.stringify(actual)); } catch (e) {}
+      refrescarPistas();
+    });
+  });
 }
 
 // Eventos
@@ -1263,7 +1354,7 @@ function cierreActual() {
     tiendaTransf: c.tiendaTr,
     reservas: reservas
       .filter((r) => r.nombre || r.efectivo || r.transf)
-      .map((r) => ({ nombre: r.nombre.trim(), cancha: r.cancha || "voley", efectivo: r.efectivo, transf: r.transf })),
+      .map((r) => ({ nombre: r.nombre.trim(), cancha: r.cancha || "voley", efectivo: r.efectivo, transf: r.transf, horario: String(r.horario || "").slice(0, 20) })),
     conteo: conteoManual && $("conteo").value ? c.contado : null,
     entregaA: $("entregaA").value.trim(),
     recibioPor: $("recibioPor").value.trim().slice(0, 40),
