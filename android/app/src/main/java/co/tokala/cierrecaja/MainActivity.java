@@ -189,6 +189,16 @@ public class MainActivity extends Activity {
     }
 
     private class Puente {
+        // Número de versión de la app instalada (para avisar si hay una más nueva)
+        @JavascriptInterface
+        public int versionApp() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            } catch (Exception e) {
+                return 0;
+            }
+        }
+
         @JavascriptInterface
         public void copiar(String texto) {
             if (!paginaConfiable) return;
