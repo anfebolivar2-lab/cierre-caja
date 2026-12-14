@@ -139,6 +139,10 @@
   }
   .btn-leer { background: var(--verde); color: #0b1a0c; }
   .btn-leer:disabled { opacity: .6; cursor: wait; }
+  #avisoActualizar { position: fixed; top: 0; left: 0; right: 0; z-index: 50; display: flex; gap: 10px; align-items: center; justify-content: center; padding: 10px 12px; background: var(--verde); color: #0f1210; font-weight: 700; font-size: 15px; }
+  #avisoActualizar[hidden] { display: none; }
+  #avisoActualizar a { color: #0f1210; background: #fff; padding: 6px 12px; border-radius: 8px; text-decoration: none; }
+  #avisoActualizar button { background: none; border: 0; color: #0f1210; font-size: 18px; }
   .aviso { display: none; margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 15px; line-height: 1.45; }
   .aviso.info { display: block; background: #16301b; color: var(--texto); }
   .aviso.error { display: block; background: #3a1a17; color: var(--rojo); }
@@ -308,6 +312,11 @@
   </symbol>
 </svg>
 
+<div id="avisoActualizar" hidden>
+  <span>Hay una versión nueva de la app.</span>
+  <a id="enlaceActualizar" href="https://github.com/anfebolivar2-lab/cierre-caja/releases/latest" target="_blank" rel="noopener">Descargar</a>
+  <button type="button" id="cerrarActualizar" aria-label="Cerrar">✕</button>
+</div>
 <section id="portada">
   <div class="barra">
     <svg aria-label="Logo"><use href="#logo"/></svg>
@@ -1847,6 +1856,26 @@ document.querySelectorAll(".exportar [data-formato]").forEach((boton) => {
 if (navigator.userAgent.includes("CierreCajaApp")) document.body.classList.add("en-apk");
 
 // Siempre busca la versión nueva en internet y guarda copia para usar sin señal
+// Avisa dentro de la app cuando hay una versión (APK) más nueva en GitHub
+async function revisarActualizacionApp() {
+  try {
+    if (!window.AndroidApp || typeof window.AndroidApp.versionApp !== "function") return;
+    const instalada = Number(window.AndroidApp.versionApp()) || 0;
+    const r = await fetch("https://api.github.com/repos/anfebolivar2-lab/cierre-caja/releases/latest", { cache: "no-store" });
+    if (!r.ok) return;
+    const ultima = parseInt(String((await r.json()).tag_name || "").replace(/\D/g, ""), 10) || 0;
+    if (instalada > 0 && ultima > instalada && sessionStorage.getItem("cierre-caja-aviso-" + ultima) !== "1") {
+      $("avisoActualizar").hidden = false;
+      $("cerrarActualizar").onclick = () => {
+        sessionStorage.setItem("cierre-caja-aviso-" + ultima, "1");
+        $("avisoActualizar").hidden = true;
+      };
+    }
+  } catch (e) {}
+}
+revisarActualizacionApp();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) revisarActualizacionApp(); });
+
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
