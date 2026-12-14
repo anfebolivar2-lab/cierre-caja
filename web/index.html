@@ -117,6 +117,8 @@
 
   #conteo.auto { color: var(--suave); font-style: italic; }
   .campo .ayuda { margin-top: 6px; font-size: 13px; color: var(--suave); }
+  .ayuda-dif { margin-top: 8px; font-size: 14px; font-weight: 400; color: var(--texto); }
+  .ayuda-dif ul { margin: 6px 0 0; padding-left: 18px; }
   .conteo-msg { margin-top: 10px; padding: 10px; border-radius: 10px; font-size: 15px; display: none; }
   .conteo-msg.ok { display: block; background: #16301b; color: var(--verde); }
   .conteo-msg.mal { display: block; background: #3a1a17; color: var(--rojo); }
@@ -715,6 +717,32 @@ function pintarGastos() {
   });
 }
 
+// Pistas para encontrar por qué sobra o falta plata en la caja
+function ayudaDiferencia(diferencia) {
+  const sobra = diferencia > 0;
+  const monto = Math.abs(diferencia);
+  const pistas = [];
+  for (const r of reservas) {
+    const nombre = escapar(r.nombre.trim() || "una reserva");
+    if (r.transf === monto) pistas.push("La reserva de <b>" + nombre + "</b> tiene " + pesos(monto) + " por transferencia" + (sobra ? ": ¿en realidad se pagó en efectivo?" : "."));
+    if (r.efectivo === monto) pistas.push("La reserva de <b>" + nombre + "</b> tiene " + pesos(monto) + " en efectivo" + (sobra ? "." : ": ¿en realidad se pagó por transferencia?"));
+  }
+  for (const g of gastos) {
+    if (g.valor === monto) pistas.push("El gasto <b>" + escapar(g.concepto || "sin nombre") + "</b> es justo de " + pesos(monto) + ": ¿se anotó dos veces o falta anotarlo?");
+  }
+  const tiendaEf = aNumero($("tiendaEfectivo").value);
+  const tiendaTr = aNumero($("tiendaTransf").value);
+  if (monto <= tiendaTr && tiendaTr) pistas.push(sobra
+    ? "¿Alguna venta de la tienda anotada como transferencia (" + pesos(tiendaTr) + " en total) se pagó en efectivo?"
+    : "¿Alguna venta de la tienda anotada como efectivo se pagó por transferencia (como una botella de agua)?");
+  const generales = sobra
+    ? ["¿Se vendió algo en efectivo y no se anotó?", "¿Se dio menos cambio del que tocaba?", "¿La base ya traía plata de más desde ayer?"]
+    : ["¿Hubo un gasto, préstamo o sencillo que no se anotó?", "¿Se dio más cambio del que tocaba?", "¿La base estaba completa al empezar?"];
+  generales.push("Cuenta otra vez billetes y monedas por separado.");
+  return '<div class="ayuda-dif"><b>Para encontrar la diferencia, revisa:</b><ul>' +
+    pistas.concat(generales).map((t) => "<li>" + t + "</li>").join("") + "</ul></div>";
+}
+
 function calcular() {
   const base = aNumero($("base").value);
   const tiendaEf = aNumero($("tiendaEfectivo").value);
@@ -778,12 +806,9 @@ function calcular() {
     if (diferencia === 0) {
       msg.className = "conteo-msg ok";
       msg.textContent = "La caja cuadra exacto.";
-    } else if (diferencia > 0) {
-      msg.className = "conteo-msg mal";
-      msg.textContent = "Sobran " + pesos(diferencia) + " en la caja.";
     } else {
       msg.className = "conteo-msg mal";
-      msg.textContent = "Faltan " + pesos(-diferencia) + " en la caja.";
+      msg.innerHTML = (diferencia > 0 ? "Sobran " + pesos(diferencia) : "Faltan " + pesos(-diferencia)) + " en la caja." + ayudaDiferencia(diferencia);
     }
   }
 
