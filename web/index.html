@@ -115,6 +115,8 @@
   .info { color: var(--azul); }
   .nota { color: var(--suave); font-size: 13px; margin-top: 8px; line-height: 1.4; }
 
+  #conteo.auto { color: var(--suave); font-style: italic; }
+  .campo .ayuda { margin-top: 6px; font-size: 13px; color: var(--suave); }
   .conteo-msg { margin-top: 10px; padding: 10px; border-radius: 10px; font-size: 15px; display: none; }
   .conteo-msg.ok { display: block; background: #16301b; color: var(--verde); }
   .conteo-msg.mal { display: block; background: #3a1a17; color: var(--rojo); }
@@ -447,6 +449,7 @@
     <div class="campo" style="margin-top:14px">
       <label for="conteo">¿Cuánto contaste en la caja? (opcional)</label>
       <div class="plata"><input id="conteo" inputmode="numeric" placeholder="0"></div>
+      <div class="ayuda" id="conteoAyuda" hidden>Se llena solo con lo que debe haber. Si cuentas la plata, escribe aquí lo que contaste y se compara.</div>
     </div>
     <div class="conteo-msg" id="conteoMsg"></div>
   </section>
@@ -558,6 +561,9 @@ function confirmar(texto, textoSi = "Sí, continuar", textoNo = "Cancelar") {
   });
 }
 
+// Mientras la dueña no escriba su propio conteo, el campo "contaste" se llena solo
+// con lo que debe haber en la caja y sigue cada cambio.
+let conteoManual = false;
 let reservas = [];
 
 function aNumero(texto) {
@@ -738,8 +744,13 @@ function calcular() {
 
   // Comparar con lo que contó en la caja
   const msg = $("conteoMsg");
+  if (!conteoManual) {
+    $("conteo").value = enCaja > 0 ? enCaja.toLocaleString("es-CO") : "";
+  }
+  $("conteo").classList.toggle("auto", !conteoManual && Boolean($("conteo").value));
+  $("conteoAyuda").hidden = conteoManual;
   const contado = aNumero($("conteo").value);
-  if (!$("conteo").value) {
+  if (!$("conteo").value || !conteoManual) {
     msg.className = "conteo-msg";
   } else {
     const diferencia = contado - enCaja;
@@ -803,7 +814,8 @@ function datosFormulario() {
     base: $("base").value,
     tiendaEfectivo: $("tiendaEfectivo").value,
     tiendaTransf: $("tiendaTransf").value,
-    conteo: $("conteo").value,
+    conteo: conteoManual ? $("conteo").value : "",
+    conteoManual,
     entregaA: $("entregaA").value,
     recibioPor: $("recibioPor").value.trim().slice(0, 40),
     fechaCierre: $("fechaCierre").value,
@@ -814,7 +826,7 @@ function datosFormulario() {
 
 function formularioTieneDatos() {
   return Boolean(
-    $("tiendaEfectivo").value.trim() || $("tiendaTransf").value.trim() || $("conteo").value.trim() ||
+    $("tiendaEfectivo").value.trim() || $("tiendaTransf").value.trim() || (conteoManual && $("conteo").value.trim()) ||
     reservas.some((r) => String(r.nombre || "").trim() || r.efectivo || r.transf) ||
     gastos.some((g) => g.valor)
   );
@@ -835,6 +847,7 @@ function cargar() {
     $("tiendaEfectivo").value = datos.tiendaEfectivo || "";
     $("tiendaTransf").value = datos.tiendaTransf || "";
     $("conteo").value = datos.conteo || "";
+    conteoManual = Boolean(datos.conteo);
     $("entregaA").value = datos.entregaA || "Yina";
     $("recibioPor").value = (datos.recibioPor || "").slice(0, 40);
     $("fechaCierre").value = datos.fechaCierre || fechaPorDefecto();
@@ -873,7 +886,7 @@ function resumenTexto() {
     "Transferencias: " + pesos(c.tiendaTr + c.voleyTr + c.futbolTr) +
       " (tienda " + pesos(c.tiendaTr) + ", vóley " + pesos(c.voleyTr) + ", fútbol " + pesos(c.futbolTr) + ")",
   );
-  if ($("conteo").value) {
+  if (conteoManual && $("conteo").value) {
     const dif = c.contado - c.enCaja;
     lineas.push("Conteo en caja: " + pesos(c.contado) +
       (dif === 0 ? " (cuadra)" : dif > 0 ? " (sobran " + pesos(dif) + ")" : " (faltan " + pesos(-dif) + ")"));
@@ -883,7 +896,12 @@ function resumenTexto() {
 
 // Eventos
 ["base", "tiendaEfectivo", "tiendaTransf", "conteo"].forEach((id) => {
-  $(id).addEventListener("input", () => { formatearCampo($(id)); calcular(); });
+  $(id).addEventListener("input", () => {
+    formatearCampo($(id));
+    // Si la dueña escribe su conteo, deja de llenarse solo; si lo borra, vuelve a ser automático.
+    if (id === "conteo") conteoManual = $("conteo").value.trim() !== "";
+    calcular();
+  });
 });
 $("entregaA").addEventListener("input", calcular);
 $("recibioPor").addEventListener("input", () => { guardar(); cambioUsuario(); });
@@ -949,6 +967,7 @@ async function limpiarDia() {
   $("tiendaEfectivo").value = "";
   $("tiendaTransf").value = "";
   $("conteo").value = "";
+  conteoManual = false;
   $("recibioPor").value = "";
   $("base").value = base;
   $("fechaCierre").value = fechaPorDefecto();
@@ -1224,7 +1243,7 @@ function cierreActual() {
     reservas: reservas
       .filter((r) => r.nombre || r.efectivo || r.transf)
       .map((r) => ({ nombre: r.nombre.trim(), cancha: r.cancha, efectivo: r.efectivo, transf: r.transf })),
-    conteo: $("conteo").value ? c.contado : null,
+    conteo: conteoManual && $("conteo").value ? c.contado : null,
     entregaA: $("entregaA").value.trim(),
     recibioPor: $("recibioPor").value.trim().slice(0, 40),
     entregar: c.efectivoDelDia,
@@ -1527,6 +1546,7 @@ async function abrirCierreParaEditar(fecha) {
   $("tiendaEfectivo").value = c.tiendaEfectivo ? Number(c.tiendaEfectivo).toLocaleString("es-CO") : "";
   $("tiendaTransf").value = c.tiendaTransf ? Number(c.tiendaTransf).toLocaleString("es-CO") : "";
   $("conteo").value = c.conteo == null ? "" : Number(c.conteo).toLocaleString("es-CO");
+  conteoManual = c.conteo != null;
   if (c.entregaA) $("entregaA").value = c.entregaA;
   $("recibioPor").value = String(c.recibioPor || "").trim().slice(0, 40);
   reservas = (c.reservas || []).map(nuevaReserva);
