@@ -143,6 +143,7 @@
   #avisoActualizar[hidden] { display: none; }
   #avisoActualizar a { color: #0f1210; background: #fff; padding: 6px 12px; border-radius: 8px; text-decoration: none; }
   #avisoActualizar button { background: none; border: 0; color: #0f1210; font-size: 18px; }
+  select.sin-cancha { border-color: var(--rojo); color: var(--rojo); }
   .aviso { display: none; margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 15px; line-height: 1.45; }
   .aviso.info { display: block; background: #16301b; color: var(--texto); }
   .aviso.error { display: block; background: #3a1a17; color: var(--rojo); }
@@ -428,6 +429,7 @@
   <section class="tarjeta">
     <h2>Reservas de canchas</h2>
     <div id="listaReservas"></div>
+    <div class="aviso" id="avisoCancha"></div>
     <button class="btn btn-agregar" id="agregarReserva">+ Agregar reserva</button>
   </section>
 
@@ -619,7 +621,8 @@ function fechaLegible(iso) {
 function nuevaReserva(datos = {}) {
   return {
     nombre: datos.nombre || "",
-    cancha: datos.cancha || "voley",
+    // Reserva nueva: sin cancha hasta que la dueña la escoja (así no queda en vóley por olvido)
+    cancha: ["voley", "futbol", ""].includes(datos.cancha) ? datos.cancha : (Object.keys(datos).length ? "voley" : ""),
     efectivo: datos.efectivo || 0,
     transf: datos.transf || 0,
   };
@@ -636,6 +639,7 @@ function pintarReservas() {
       <div class="reserva-top">
         <input placeholder="Nombre (ej: Juan Ortiz)" data-campo="nombre">
         <select data-campo="cancha">
+          <option value="" disabled>Elegir cancha</option>
           <option value="voley">Vóley</option>
           <option value="futbol">Fútbol</option>
         </select>
@@ -659,11 +663,12 @@ function pintarReservas() {
 
     nombre.value = r.nombre;
     cancha.value = r.cancha;
+    cancha.classList.toggle("sin-cancha", !r.cancha);
     efectivo.value = r.efectivo ? r.efectivo.toLocaleString("es-CO") : "";
     transf.value = r.transf ? r.transf.toLocaleString("es-CO") : "";
 
     nombre.addEventListener("input", () => { r.nombre = nombre.value; guardar(); });
-    cancha.addEventListener("change", () => { r.cancha = cancha.value; calcular(); });
+    cancha.addEventListener("change", () => { r.cancha = cancha.value; cancha.classList.remove("sin-cancha"); calcular(); });
     efectivo.addEventListener("input", () => { formatearCampo(efectivo); r.efectivo = aNumero(efectivo.value); calcular(); });
     transf.addEventListener("input", () => { formatearCampo(transf); r.transf = aNumero(transf.value); calcular(); });
 
@@ -725,6 +730,13 @@ function calcular() {
       voleyTr += r.transf;
     }
   }
+
+  const sinCancha = reservas.filter((r) => !r.cancha && (r.efectivo || r.transf));
+  const avisoCancha = $("avisoCancha");
+  avisoCancha.className = sinCancha.length ? "aviso error" : "aviso";
+  avisoCancha.textContent = sinCancha.length
+    ? "Falta escoger la cancha (vóley o fútbol) de: " + sinCancha.map((r) => r.nombre.trim() || "reserva sin nombre").join(", ") + ". Mientras tanto se cuenta como vóley."
+    : "";
 
   const salidas = gastos.reduce((suma, g) => suma + g.valor, 0);
   const efectivoDelDia = tiendaEf + voleyEf + futbolEf - salidas;
@@ -1251,7 +1263,7 @@ function cierreActual() {
     tiendaTransf: c.tiendaTr,
     reservas: reservas
       .filter((r) => r.nombre || r.efectivo || r.transf)
-      .map((r) => ({ nombre: r.nombre.trim(), cancha: r.cancha, efectivo: r.efectivo, transf: r.transf })),
+      .map((r) => ({ nombre: r.nombre.trim(), cancha: r.cancha || "voley", efectivo: r.efectivo, transf: r.transf })),
     conteo: conteoManual && $("conteo").value ? c.contado : null,
     entregaA: $("entregaA").value.trim(),
     recibioPor: $("recibioPor").value.trim().slice(0, 40),
