@@ -106,6 +106,12 @@
   table.detalle { font-size: 14px; }
   table.detalle th, table.detalle td { padding: 8px 4px; }
   table.detalle tr.final-detalle td { font-weight: 800; }
+  .rf-alertas { margin: 4px 0 12px; }
+  .rf-alertas .rf-mal { background: rgba(231,76,60,.14); border: 1px solid #c0392b; color: #ff8a7a; border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; font-size: 14px; }
+  .rf-alertas .rf-bien { color: var(--verde); font-size: 14px; margin-bottom: 6px; }
+  .rf-leido { margin: 12px 0 4px; }
+  .rf-leido summary { cursor: pointer; color: var(--suave); font-size: 14px; padding: 6px 0; }
+  .rf-leido td.dudoso { color: #ff8a7a; font-weight: 700; }
   .entregar { text-align: center; padding: 6px 0 12px; }
   .entregar small { color: var(--suave); font-size: 14px; }
   .entregar .monto { font-size: 40px; font-weight: 800; color: var(--verde); line-height: 1.1; }
@@ -121,6 +127,8 @@
 
   #conteo.auto { color: var(--suave); font-style: italic; }
   .campo .ayuda { margin-top: 6px; font-size: 13px; color: var(--suave); }
+  .ayuda-dif { margin-top: 8px; font-size: 14px; font-weight: 400; color: var(--texto); }
+  .ayuda-dif ul { margin: 6px 0 0; padding-left: 18px; }
   .conteo-msg { margin-top: 10px; padding: 10px; border-radius: 10px; font-size: 15px; display: none; }
   .conteo-msg.ok { display: block; background: #16301b; color: var(--verde); }
   .conteo-msg.mal { display: block; background: #3a1a17; color: var(--rojo); }
@@ -412,6 +420,25 @@
     <div class="aviso" id="avisoFotos"></div>
   </section>
 
+  <section class="tarjeta resultado-fotos" id="resultadoFotos" hidden>
+    <h2>Resultado de las fotos</h2>
+    <div class="entregar">
+      <small>Entregarle a <span id="rfNombre">Yina</span></small>
+      <div class="monto" id="rfMonto">$0</div>
+      <div class="queda" id="rfQueda"></div>
+    </div>
+    <div class="rf-alertas" id="rfAlertas"></div>
+    <table class="cuaderno">
+      <thead><tr><th>Concepto</th><th>Valor</th><th>Queda</th></tr></thead>
+      <tbody id="rfTabla"></tbody>
+    </table>
+    <details class="rf-leido">
+      <summary>Lo que leí en las fotos (compáralo con tu cuaderno)</summary>
+      <table class="cuaderno" id="rfLeido"></table>
+    </details>
+    <p class="nota">Si algo no coincide, corrígelo abajo: la tabla se actualiza sola.</p>
+  </section>
+
   <section class="tarjeta">
     <h2>Tienda</h2>
     <div class="campo">
@@ -586,6 +613,7 @@ function confirmar(texto, textoSi = "Sí, continuar", textoNo = "Cancelar") {
 // con lo que debe haber en la caja y sigue cada cambio.
 let conteoManual = false;
 let reservas = [];
+let ultimoCalculo = null;
 
 function aNumero(texto) {
   const limpio = String(texto || "").replace(/\D/g, "");
@@ -725,6 +753,32 @@ function pintarGastos() {
   });
 }
 
+// Pistas para encontrar por qué sobra o falta plata en la caja
+function ayudaDiferencia(diferencia) {
+  const sobra = diferencia > 0;
+  const monto = Math.abs(diferencia);
+  const pistas = [];
+  for (const r of reservas) {
+    const nombre = escapar(r.nombre.trim() || "una reserva");
+    if (r.transf === monto) pistas.push("La reserva de <b>" + nombre + "</b> tiene " + pesos(monto) + " por transferencia" + (sobra ? ": ¿en realidad se pagó en efectivo?" : "."));
+    if (r.efectivo === monto) pistas.push("La reserva de <b>" + nombre + "</b> tiene " + pesos(monto) + " en efectivo" + (sobra ? "." : ": ¿en realidad se pagó por transferencia?"));
+  }
+  for (const g of gastos) {
+    if (g.valor === monto) pistas.push("El gasto <b>" + escapar(g.concepto || "sin nombre") + "</b> es justo de " + pesos(monto) + ": ¿se anotó dos veces o falta anotarlo?");
+  }
+  const tiendaEf = aNumero($("tiendaEfectivo").value);
+  const tiendaTr = aNumero($("tiendaTransf").value);
+  if (monto <= tiendaTr && tiendaTr) pistas.push(sobra
+    ? "¿Alguna venta de la tienda anotada como transferencia (" + pesos(tiendaTr) + " en total) se pagó en efectivo?"
+    : "¿Alguna venta de la tienda anotada como efectivo se pagó por transferencia (como una botella de agua)?");
+  const generales = sobra
+    ? ["¿Se vendió algo en efectivo y no se anotó?", "¿Se dio menos cambio del que tocaba?", "¿La base ya traía plata de más desde ayer?"]
+    : ["¿Hubo un gasto, préstamo o sencillo que no se anotó?", "¿Se dio más cambio del que tocaba?", "¿La base estaba completa al empezar?"];
+  generales.push("Cuenta otra vez billetes y monedas por separado.");
+  return '<div class="ayuda-dif"><b>Para encontrar la diferencia, revisa:</b><ul>' +
+    pistas.concat(generales).map((t) => "<li>" + t + "</li>").join("") + "</ul></div>";
+}
+
 function calcular() {
   const base = aNumero($("base").value);
   const tiendaEf = aNumero($("tiendaEfectivo").value);
@@ -788,17 +842,16 @@ function calcular() {
     if (diferencia === 0) {
       msg.className = "conteo-msg ok";
       msg.textContent = "La caja cuadra exacto.";
-    } else if (diferencia > 0) {
-      msg.className = "conteo-msg mal";
-      msg.textContent = "Sobran " + pesos(diferencia) + " en la caja.";
     } else {
       msg.className = "conteo-msg mal";
-      msg.textContent = "Faltan " + pesos(-diferencia) + " en la caja.";
+      msg.innerHTML = (diferencia > 0 ? "Sobran " + pesos(diferencia) : "Faltan " + pesos(-diferencia)) + " en la caja." + ayudaDiferencia(diferencia);
     }
   }
 
   const resultado = { base, efectivoDelDia, enCaja, salidas, contado, tiendaEf, voleyEf, futbolEf, tiendaTr, voleyTr, futbolTr };
   pintarTabla(resultado);
+  ultimoCalculo = resultado;
+  if (typeof refrescarResultadoFotos === "function") refrescarResultadoFotos();
   guardar();
   return resultado;
 }
@@ -1060,19 +1113,25 @@ Devuelve SOLO un JSON con esta forma:
   "base": número o null,
   "tiendaEfectivo": número o null,
   "tiendaTransferencia": número o null,
-  "reservas": [ { "nombre": texto, "cancha": "voley" o "futbol", "efectivo": número, "transferencia": número } ],
+  "tiendaTotal": número o null,
+  "reservas": [ { "nombre": texto, "cancha": "voley" o "futbol", "efectivo": número, "transferencia": número, "totalEscrito": número o null, "dudoso": true o false } ],
   "totalesEscritos": { "voley": número o null, "futbol": número o null },
   "dudas": [ texto ]
 }
 
 Reglas:
-- tiendaEfectivo y tiendaTransferencia salen del sistema de la tienda (tarjetas "Efectivo" y "Transferencia" o "Cobrado por método"). No uses el total de ingresos.
+- tiendaEfectivo y tiendaTransferencia salen del sistema de la tienda (tarjetas "Efectivo" y "Transferencia", "Cobrado por método", o en la ventana "Cerrar caja" las líneas "+ Cobrado en efectivo" y "Transferencia"). No uses el total de ingresos como efectivo.
+- tiendaTotal es el total de ingresos o ventas de la tienda ("Ingresos", "Cobrado por vendedor") si aparece; sirve para verificar que efectivo + transferencia lo sumen.
+- Si solo hay capturas de la tienda y ninguna hoja de cuaderno, deja "reservas" como lista vacía.
 - base es el saldo inicial de la caja si aparece.
 - En "reservas" pon cada reserva una sola vez. "fut", "full" o "fútbol" es futbol; "voley" o "vóley" es voley.
 - Si una reserva pagó una parte en efectivo y otra por transferencia (por ejemplo "mitad 30.000 / 30.000 efectivo"), separa los dos valores.
 - Las líneas de resumen como "vóley total", "trans fut", "efect fut" NO son reservas: úsalas solo para llenar totalesEscritos (total de cada cancha sumando efectivo y transferencia).
 - Si la misma información aparece en dos fotos, no la repitas.
-- Si un número no se lee bien, pon tu mejor lectura y explícalo en "dudas".
+- Si un número no se lee bien, pon tu mejor lectura, marca "dudoso": true en esa reserva y explícalo en "dudas" diciendo el nombre de la reserva.
+- Los números TACHADOS en el cuaderno no cuentan: ignóralos y usa el valor corregido que está al lado (por ejemplo "420.000" tachado y "240.000" al lado vale 240.000).
+- "totalEscrito" es el total que el cuaderno escribe para esa reserva (por ejemplo "33.600 + 26.400" en una línea que dice 60.000 → 60000). Si no hay total escrito, null. NO sumes tú: solo copia lo que está escrito.
+- Tú solo lees números; no hagas cuentas ni calcules cuánto se entrega.
 - Usa 0 cuando un medio de pago no aplique. Números sin puntos ni signo $.`;
 
 let fotosElegidas = [];
@@ -1180,13 +1239,16 @@ function aplicarLectura(datos) {
   if (datos.tiendaTransferencia != null) $("tiendaTransf").value = plata(datos.tiendaTransferencia).toLocaleString("es-CO");
 
   const leidas = Array.isArray(datos.reservas) ? datos.reservas : [];
-  reservas = leidas.map((r) => nuevaReserva({
-    nombre: String(r.nombre || "").slice(0, 60),
-    cancha: r.cancha === "futbol" ? "futbol" : "voley",
-    efectivo: plata(r.efectivo),
-    transf: plata(r.transferencia),
-  }));
-  if (!reservas.length) reservas = [nuevaReserva()];
+  ultimaLectura = { datos, reservas: leidas };
+  // Solo se reemplazan las reservas si las fotos trajeron reservas: una captura de la tienda no borra las que ya escribiste
+  if (leidas.length) {
+    reservas = leidas.map((r) => nuevaReserva({
+      nombre: String(r.nombre || "").slice(0, 60),
+      cancha: r.cancha === "futbol" ? "futbol" : "voley",
+      efectivo: plata(r.efectivo),
+      transf: plata(r.transferencia),
+    }));
+  }
 
   pintarReservas();
   const c = calcular();
@@ -1202,12 +1264,78 @@ function aplicarLectura(datos) {
   if (escritos.futbol && plata(escritos.futbol) !== futbol) {
     alertas.push("El cuaderno dice fútbol " + pesos(plata(escritos.futbol)) + ", pero las reservas suman " + pesos(futbol) + ".");
   }
+  if (datos.tiendaTotal) {
+    const suma = c.tiendaEf + c.tiendaTr;
+    if (plata(datos.tiendaTotal) !== suma) alertas.push("El total de la tienda en la foto es " + pesos(plata(datos.tiendaTotal)) + ", pero efectivo + transferencia suman " + pesos(suma) + ". Revisa esos dos valores.");
+  }
   for (const d of datos.dudas || []) alertas.push(String(d));
 
   let html = "<b>Listo:</b> leí " + leidas.length + " reservas de " + fotosElegidas.length +
     " foto(s) con " + escapar(modeloUsado) + ". Entregar: <b>" + pesos(c.efectivoDelDia) + "</b>. Revisa los datos de abajo antes de entregar.";
   if (alertas.length) html += "<ul>" + alertas.map((a) => "<li>" + escapar(a) + "</li>").join("") + "</ul>";
   aviso(alertas.length ? "error" : "info", html);
+  mostrarResultadoFotos(c, leidas, alertas);
+}
+
+// Tarjeta con lo que se entrega, la tabla del cierre y lo que se leyó (todo calculado por el código, no por la IA)
+let ultimaLectura = null;
+
+function revisarReservasLeidas(leidas) {
+  const malas = [];
+  for (const r of leidas) {
+    const nombre = String(r.nombre || "una reserva");
+    const ef = plata(r.efectivo), tr = plata(r.transferencia), esc = plata(r.totalEscrito);
+    if (esc && ef + tr !== esc) {
+      malas.push(nombre + ": " + pesos(tr) + " transferencia + " + pesos(ef) + " efectivo = " + pesos(ef + tr) + ", pero el cuaderno dice " + pesos(esc) + ".");
+    }
+  }
+  return malas;
+}
+
+function mostrarResultadoFotos(c, leidas, alertas) {
+  const malas = revisarReservasLeidas(leidas).filter((m) => !alertas.includes(m));
+  $("rfNombre").textContent = $("entregaA").value.trim() || "quien recibe";
+  $("rfMonto").textContent = pesos(c.efectivoDelDia);
+  $("rfQueda").textContent = "Deben quedar " + pesos(c.base) + " de base en la caja. En total debe haber " + pesos(c.enCaja) + ".";
+
+  const todas = [...malas, ...alertas];
+  $("rfAlertas").innerHTML = todas.length
+    ? todas.map((a) => '<div class="rf-mal">⚠ ' + escapar(a) + "</div>").join("")
+    : '<div class="rf-bien">✔ Todo lo que leí cuadra con los totales del cuaderno y de la tienda.</div>';
+
+  $("rfTabla").innerHTML = filasTabla(c).map((f) =>
+    `<tr class="${f.resta ? "resta" : ""}${f.final ? " final" : ""}">
+      <td>${escapar(f.concepto)}</td><td>${(f.resta ? "−" : "") + pesos(f.valor)}</td><td>${pesos(f.saldo)}</td>
+    </tr>`).join("");
+
+  const filas = [
+    "<tr><th>Tienda</th><th>Efectivo</th><th>Transf.</th></tr>",
+    `<tr><td>Ventas</td><td>${pesos(c.tiendaEf)}</td><td>${pesos(c.tiendaTr)}</td></tr>`,
+    "<tr><th>Reserva</th><th>Efectivo</th><th>Transf.</th></tr>",
+    ...leidas.map((r) => {
+      const dud = r.dudoso ? ' class="dudoso"' : "";
+      return `<tr><td${dud}>${escapar(String(r.nombre || "—").slice(0, 40))} · ${r.cancha === "futbol" ? "fútbol" : "vóley"}${r.dudoso ? " ⚠" : ""}</td><td${dud}>${pesos(plata(r.efectivo))}</td><td${dud}>${pesos(plata(r.transferencia))}</td></tr>`;
+    }),
+  ];
+  $("rfLeido").innerHTML = "<tbody>" + filas.join("") + "</tbody>";
+
+  const tarjeta = $("resultadoFotos");
+  tarjeta.hidden = false;
+  tarjeta.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// Si corriges algo a mano, la tarjeta se actualiza sola
+function refrescarResultadoFotos() {
+  if ($("resultadoFotos").hidden || !ultimaLectura) return;
+  const c = ultimoCalculo;
+  if (!c) return;
+  $("rfMonto").textContent = pesos(c.efectivoDelDia);
+  $("rfQueda").textContent = "Deben quedar " + pesos(c.base) + " de base en la caja. En total debe haber " + pesos(c.enCaja) + ".";
+  $("rfNombre").textContent = $("entregaA").value.trim() || "quien recibe";
+  $("rfTabla").innerHTML = filasTabla(c).map((f) =>
+    `<tr class="${f.resta ? "resta" : ""}${f.final ? " final" : ""}">
+      <td>${escapar(f.concepto)}</td><td>${(f.resta ? "−" : "") + pesos(f.valor)}</td><td>${pesos(f.saldo)}</td>
+    </tr>`).join("");
 }
 
 $("elegirFotos").addEventListener("click", () => $("archivoFotos").click());
