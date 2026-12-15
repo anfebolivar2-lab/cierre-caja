@@ -956,12 +956,12 @@ function cargar() {
     conteoManual = Boolean(datos.conteo);
     $("entregaA").value = datos.entregaA || "Yina";
     $("recibioPor").value = (datos.recibioPor || "").slice(0, 40);
-    $("fechaCierre").value = datos.fechaCierre || fechaPorDefecto();
+    ponerFecha(datos.fechaCierre || fechaPorDefecto());
     reservas = (datos.reservas || []).map(nuevaReserva);
     gastos = (datos.gastos || []).map(nuevoGasto);
   } else {
     $("base").value = "220.000";
-    $("fechaCierre").value = fechaPorDefecto();
+    ponerFecha(fechaPorDefecto());
     reservas = [nuevaReserva()];
   }
   pintarReservas();
@@ -1011,7 +1011,34 @@ function resumenTexto() {
 });
 $("entregaA").addEventListener("input", calcular);
 $("recibioPor").addEventListener("input", () => { guardar(); cambioUsuario(); });
-$("fechaCierre").addEventListener("change", () => { guardar(); cambioUsuario(); });
+// La fecha en la que está escrito lo que se ve en el formulario
+let fechaPrevia = "";
+function ponerFecha(f) { $("fechaCierre").value = f; fechaPrevia = f; }
+
+// Cambiar la fecha NUNCA pisa un día que ya estaba guardado
+$("fechaCierre").addEventListener("change", async () => {
+  const nueva = $("fechaCierre").value;
+  const previa = fechaPrevia;
+  clearTimeout(autoTimer);
+  autoContador++;
+  if (nueva === previa) { guardar(); return; }
+  const guardado = fechaValida(nueva) ? historialLocal()[nueva] : null;
+  if (guardado) {
+    if (formularioTieneDatos()) {
+      const abrir = await confirmar(
+        "Ya hay un cierre guardado del " + fechaLegible(nueva) + " (vendido " + pesos(Number(guardado.totalVendido) || 0) + ", entregado " + pesos(Number(guardado.entregar) || 0) + "). No se va a reemplazar. ¿Quieres abrirlo? Lo que tienes escrito ahora se guarda en el " + (fechaValida(previa) ? fechaLegible(previa) : "día en que estaba") + ".",
+        "Sí, abrir ese día", "No, dejar la fecha de antes"
+      );
+      if (!abrir) { $("fechaCierre").value = previa; guardar(); return; }
+      if (fechaValida(previa)) guardarLocal(cierreActual(previa));
+    }
+    respaldarFormulario();
+    cargarCierreEnFormulario(guardado);
+    return;
+  }
+  fechaPrevia = nueva;
+  cambioUsuario();
+});
 
 $("agregarGasto").addEventListener("click", () => {
   gastos.push(nuevoGasto());
@@ -1076,7 +1103,7 @@ async function limpiarDia() {
   conteoManual = false;
   $("recibioPor").value = "";
   $("base").value = base;
-  $("fechaCierre").value = fechaPorDefecto();
+  ponerFecha(fechaPorDefecto());
   reservas = [nuevaReserva()];
   gastos = [];
   pintarReservas();
@@ -1402,8 +1429,30 @@ function historialLocal() {
   try { return JSON.parse(localStorage.getItem(CLAVE_HIST)) || {}; } catch (e) { return {}; }
 }
 
+// Antes de reemplazar un día que ya estaba guardado en el celular, se deja una copia de la versión anterior
+const CLAVE_RESPALDO_LOCAL = "cierre-caja-respaldo-local";
+const diasRespaldadosEnSesion = new Set();
+function resumenDia(c) {
+  return JSON.stringify([c.base, c.tiendaEfectivo, c.tiendaTransf, c.reservas, c.conteo, c.entregaA, c.entregar, c.totalVendido, c.gastos]);
+}
+function respaldarDiaLocal(previo) {
+  try {
+    const todo = JSON.parse(localStorage.getItem(CLAVE_RESPALDO_LOCAL)) || {};
+    const lista = todo[previo.fecha] || [];
+    lista.unshift({ copiadoEn: new Date().toISOString(), datos: previo });
+    todo[previo.fecha] = lista.slice(0, 5);
+    localStorage.setItem(CLAVE_RESPALDO_LOCAL, JSON.stringify(todo));
+  } catch (e) {}
+}
+
 function guardarLocal(cierre, pendiente = true) {
   const hist = historialLocal();
+  const previo = hist[cierre.fecha];
+  // Una sola copia por día en cada sesión: la versión que había antes de empezar a cambiarla
+  if (previo && resumenDia(previo) !== resumenDia(cierre) && !diasRespaldadosEnSesion.has(cierre.fecha)) {
+    diasRespaldadosEnSesion.add(cierre.fecha);
+    respaldarDiaLocal(previo);
+  }
   hist[cierre.fecha] = { ...cierre, pendiente };
   try { localStorage.setItem(CLAVE_HIST, JSON.stringify(hist)); } catch (e) {}
 }
@@ -1414,10 +1463,10 @@ async function firestore() {
   return { db: fs.getFirestore(app), fs };
 }
 
-function cierreActual() {
+function cierreActual(fecha) {
   const c = calcular();
   return {
-    fecha: $("fechaCierre").value,
+    fecha: fecha || $("fechaCierre").value,
     base: c.base,
     tiendaEfectivo: c.tiendaEf,
     tiendaTransf: c.tiendaTr,
@@ -1456,8 +1505,8 @@ function cambioUsuario() {
   clearTimeout(autoTimer);
   if (fechaValida(fecha) && formularioTieneDatos()) autoTimer = setTimeout(() => subirCierre({ automatico: true }), 3000);
 }
-document.addEventListener("input", (e) => { if (e.target.closest("main")) cambioUsuario(); });
-document.addEventListener("change", (e) => { if (e.target.closest("main")) cambioUsuario(); });
+document.addEventListener("input", (e) => { if (e.target.id !== "fechaCierre" && e.target.closest("main")) cambioUsuario(); });
+document.addEventListener("change", (e) => { if (e.target.id !== "fechaCierre" && e.target.closest("main")) cambioUsuario(); });
 window.addEventListener("online", () => { if (autoOnlineRegistrado) { autoOnlineRegistrado = false; cambioUsuario(); } });
 $("guardarCierre").addEventListener("click", () => { clearTimeout(autoTimer); autoBloqueadas.delete($("fechaCierre").value); subirCierre({ automatico: false }); });
 
@@ -1722,7 +1771,13 @@ async function abrirCierreParaEditar(fecha) {
     localStorage.setItem("cierre-caja-ultima-sync", JSON.stringify(mapa));
   }
 
-  $("fechaCierre").value = c.fecha;
+  cargarCierreEnFormulario(c);
+  document.body.classList.remove("en-historial");
+  abrirApp();
+}
+
+function cargarCierreEnFormulario(c) {
+  ponerFecha(c.fecha);
   $("base").value = (Number(c.base) || 0).toLocaleString("es-CO");
   $("tiendaEfectivo").value = c.tiendaEfectivo ? Number(c.tiendaEfectivo).toLocaleString("es-CO") : "";
   $("tiendaTransf").value = c.tiendaTransf ? Number(c.tiendaTransf).toLocaleString("es-CO") : "";
@@ -1736,9 +1791,7 @@ async function abrirCierreParaEditar(fecha) {
   pintarReservas();
   pintarGastos();
   calcular();
-
-  document.body.classList.remove("en-historial");
-  abrirApp();
+  guardar();
 }
 
 $("listaHist").addEventListener("click", (e) => {
