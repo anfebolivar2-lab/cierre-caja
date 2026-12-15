@@ -102,6 +102,10 @@
     background: #101a12;
     border: 1px solid #2f4a33;
   }
+  .sub-detalle { font-size: 15px; margin: 18px 0 4px; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; }
+  table.detalle { font-size: 14px; }
+  table.detalle th, table.detalle td { padding: 8px 4px; }
+  table.detalle tr.final-detalle td { font-weight: 800; }
   .rf-alertas { margin: 4px 0 12px; }
   .rf-alertas .rf-mal { background: rgba(231,76,60,.14); border: 1px solid #c0392b; color: #ff8a7a; border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; font-size: 14px; }
   .rf-alertas .rf-bien { color: var(--verde); font-size: 14px; margin-bottom: 6px; }
@@ -498,6 +502,12 @@
       <thead><tr><th>Concepto</th><th>Valor</th><th>Queda</th></tr></thead>
       <tbody id="tablaCuaderno"></tbody>
     </table>
+    <h3 class="sub-detalle">Detalle para el libro</h3>
+    <p class="nota" style="margin-top:0">Lo mismo, separado en efectivo y transferencia. Sale en lo que le mandas a la jefa.</p>
+    <table class="cuaderno detalle">
+      <thead><tr><th>Concepto</th><th>Efectivo</th><th>Transf.</th><th>Total</th></tr></thead>
+      <tbody id="tablaDetalle"></tbody>
+    </table>
     <div class="exportar">
       <button class="btn btn-secundario" data-formato="imagen">Imagen</button>
       <button class="btn btn-secundario" data-formato="pdf">PDF</button>
@@ -871,7 +881,29 @@ function filasTabla(c) {
   return filas;
 }
 
+// Para que la jefa anote en el libro: cuánto fue en efectivo y cuánto en transferencia de cada parte
+function detalleLibro(c) {
+  const filas = [
+    { concepto: "Tienda", ef: c.tiendaEf, tr: c.tiendaTr },
+    { concepto: "Vóley", ef: c.voleyEf, tr: c.voleyTr },
+    { concepto: "Fútbol", ef: c.futbolEf, tr: c.futbolTr },
+  ].map((f) => ({ ...f, total: f.ef + f.tr }));
+  const total = { concepto: "Total vendido", ef: c.tiendaEf + c.voleyEf + c.futbolEf, tr: c.tiendaTr + c.voleyTr + c.futbolTr };
+  total.total = total.ef + total.tr;
+  return { filas, total, salidas: c.salidas, entregar: c.efectivoDelDia };
+}
+
+function pintarDetalle(c) {
+  const d = detalleLibro(c);
+  const fila = (f, clase) => `<tr class="${clase || ""}"><td>${escapar(f.concepto)}</td><td>${pesos(f.ef)}</td><td>${pesos(f.tr)}</td><td>${pesos(f.total)}</td></tr>`;
+  let html = d.filas.map((f) => fila(f)).join("") + fila(d.total, "final-detalle");
+  if (d.salidas) html += `<tr class="resta"><td>Salidas de caja</td><td>−${pesos(d.salidas)}</td><td></td><td></td></tr>`;
+  html += `<tr class="final-detalle"><td>Efectivo que se entrega</td><td>${pesos(d.entregar)}</td><td></td><td></td></tr>`;
+  $("tablaDetalle").innerHTML = html;
+}
+
 function pintarTabla(c) {
+  pintarDetalle(c);
   $("tablaCuaderno").innerHTML = filasTabla(c).map((f) =>
     `<tr class="${f.resta ? "resta" : ""}${f.final ? " final" : ""}">
       <td>${escapar(f.concepto)}</td><td>${(f.resta ? "−" : "") + pesos(f.valor)}</td><td>${pesos(f.saldo)}</td>
@@ -1739,7 +1771,9 @@ function dibujarTabla() {
   const filas = filasTabla(c);
   const fecha = fechaLegible($("fechaCierre").value);
 
-  const ancho = 900, alto = 190 + filas.length * 64 + 60;
+  const det = detalleLibro(c);
+  const filasDet = det.filas.length + 1 + (det.salidas ? 1 : 0) + 1;
+  const ancho = 900, alto = 190 + filas.length * 64 + 60 + 150 + filasDet * 56;
   const lienzo = document.createElement("canvas");
   lienzo.width = ancho;
   lienzo.height = alto;
@@ -1778,6 +1812,39 @@ function dibujarTabla() {
     g.textAlign = "left";
     y += 20;
   }
+
+  // Detalle para el libro: efectivo y transferencia de tienda, vóley y fútbol
+  y += 50;
+  g.fillStyle = "#0f1210";
+  g.font = "bold 36px system-ui, sans-serif";
+  g.fillText("Detalle para el libro", 50, y);
+  y += 60;
+  g.font = "bold 24px system-ui, sans-serif";
+  g.fillStyle = "#777";
+  g.fillText("Concepto", 50, y - 16);
+  g.textAlign = "right";
+  g.fillText("Efectivo", 460, y - 16);
+  g.fillText("Transferencia", 670, y - 16);
+  g.fillText("Total", 850, y - 16);
+  g.textAlign = "left";
+  const lineaDet = (nombre, ef, tr, total, negrita, color) => {
+    g.strokeStyle = "#e2e2e2";
+    g.beginPath(); g.moveTo(50, y); g.lineTo(850, y); g.stroke();
+    y += 40;
+    g.font = (negrita ? "bold " : "") + "26px system-ui, sans-serif";
+    g.fillStyle = color || "#111";
+    g.fillText(nombre, 50, y);
+    g.textAlign = "right";
+    g.fillText(ef, 460, y);
+    g.fillText(tr, 670, y);
+    g.fillText(total, 850, y);
+    g.textAlign = "left";
+    y += 16;
+  };
+  for (const f of det.filas) lineaDet(f.concepto, pesos(f.ef), pesos(f.tr), pesos(f.total));
+  lineaDet(det.total.concepto, pesos(det.total.ef), pesos(det.total.tr), pesos(det.total.total), true);
+  if (det.salidas) lineaDet("Salidas de caja", "−" + pesos(det.salidas), "", "", false, "#c0392b");
+  lineaDet("Se entrega", pesos(det.entregar), "", "", true, "#1e7d10");
   return lienzo;
 }
 
@@ -1883,7 +1950,11 @@ $("enviarWhatsapp").addEventListener("click", async () => {
 
   // Respaldo (navegador): abre el chat con el resumen escrito; el archivo se adjunta con el clip
   const c = cierreActual();
-  const mensaje = "Cierre de caja del " + fechaLegible(c.fecha) + "\nVendido: " + pesos(c.totalVendido) +
+  const dl = detalleLibro(calcular());
+  const lineasDet = dl.filas.map((f) => f.concepto + ": efectivo " + pesos(f.ef) + " · transferencia " + pesos(f.tr) + " · total " + pesos(f.total)).join("\n");
+  const mensaje = "Cierre de caja del " + fechaLegible(c.fecha) + "\n\n" + lineasDet +
+    "\n\nTotal vendido: " + pesos(c.totalVendido) + " (efectivo " + pesos(dl.total.ef) + " + transferencia " + pesos(dl.total.tr) + ")" +
+    (dl.salidas ? "\nSalidas de caja: " + pesos(dl.salidas) : "") +
     "\nEntregar: " + pesos(c.entregar) + (c.entregaA ? " a " + c.entregaA : "") + "\nArchivo: " + ultimoArchivo.nombre;
   const a = document.createElement("a");
   a.href = "https://wa.me/" + numero + "?text=" + encodeURIComponent(mensaje);
@@ -1958,6 +2029,13 @@ async function exportar(formato) {
       [],
       ["Concepto", "Valor", "Queda"],
       ...filas.map((f) => [f.concepto, f.resta ? -f.valor : f.valor, f.saldo]),
+      [],
+      ["Detalle para el libro"],
+      ["Concepto", "Efectivo", "Transferencia", "Total"],
+      ...detalleLibro(c).filas.map((f) => [f.concepto, f.ef, f.tr, f.total]),
+      [detalleLibro(c).total.concepto, detalleLibro(c).total.ef, detalleLibro(c).total.tr, detalleLibro(c).total.total],
+      ...(c.salidas ? [["Salidas de caja", -c.salidas]] : []),
+      ["Efectivo que se entrega", c.efectivoDelDia],
       [],
       ["Reservas"],
       ["Nombre", "Cancha", "Efectivo", "Transferencia"],
