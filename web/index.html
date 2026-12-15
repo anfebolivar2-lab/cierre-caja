@@ -194,6 +194,10 @@
   .cal-dia.elegido { background: var(--verde); color: #0b1a0c; font-weight: 700; }
   .cal-dia.tiene-cierre::after { content: ""; position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--verde); bottom: 4px; left: calc(50% - 3px); }
   .cal-dia.elegido.tiene-cierre::after { background: #0b1a0c; }
+  .copia-dia { margin-top: 14px; }
+  .copia { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-top: 1px solid #2a332d; padding: 10px 0; font-size: 14px; }
+  .copia small { color: var(--suave); }
+  .copia button { flex: none; width: auto; padding: 10px 12px; }
   .ver-dia { margin-bottom: 14px; }
   .ver-dia h2 { color: var(--texto); font-size: 18px; letter-spacing: 0; text-transform: none; }
   .ver-dia h3 { font-size: 15px; margin: 14px 0 6px; }
@@ -568,6 +572,12 @@
     <div class="calendario" id="calendarioHist"></div>
     <section class="tarjeta ver-dia" id="panelVerDia" hidden aria-live="polite"></section>
     <div id="listaHist"></div>
+    <section class="tarjeta" id="recuperarCopias">
+      <h2>Recuperar copias</h2>
+      <p class="nota" style="margin-top:0">Si un día se cambió por error, aquí busco versiones anteriores guardadas en este celular y en la base de datos. No cambia nada guardado hasta que tú elijas una copia y toques Guardar cierre.</p>
+      <button class="btn btn-agregar" id="buscarCopias">Buscar copias</button>
+      <div id="listaCopias"></div>
+    </section>
   </div>
 </section>
 
@@ -1793,6 +1803,95 @@ function cargarCierreEnFormulario(c) {
   calcular();
   guardar();
 }
+
+// ---------- Recuperar copias de días que se cambiaron ----------
+let copiasEncontradas = {};
+
+function normalizarCierre(d) {
+  return Array.isArray(d.gastos) ? d : desdeNube(d);
+}
+
+async function juntarCopias() {
+  const porFecha = {};
+  let sinInternet = false;
+  const agregar = (fecha, origen, cuando, datos) => {
+    if (!fechaValida(fecha) || !datos) return;
+    const c = normalizarCierre({ ...datos, fecha });
+    const actual = historialLocal()[fecha];
+    if (actual && resumenDia(actual) === resumenDia(c)) return;                 // igual a lo que ya está guardado
+    const lista = porFecha[fecha] = porFecha[fecha] || [];
+    if (lista.some((x) => resumenDia(x.c) === resumenDia(c))) return;           // repetida
+    lista.push({ origen, cuando, c });
+  };
+  try {
+    const todo = JSON.parse(localStorage.getItem(CLAVE_RESPALDO_LOCAL)) || {};
+    for (const [f, lista] of Object.entries(todo)) for (const it of lista) agregar(f, "Copia guardada en este celular", it.copiadoEn, it.datos);
+  } catch (e) {}
+  try {
+    const nube = JSON.parse(localStorage.getItem("cierre-caja-respaldo-nube")) || {};
+    for (const [f, it] of Object.entries(nube)) agregar(f, "Copia vieja de la base de datos", it.copiadoEn, it.datos);
+  } catch (e) {}
+  try {
+    const { db, fs } = await firestore();
+    const res = await fs.getDocs(fs.query(fs.collection(db, "cierres"), fs.orderBy("fecha", "desc"), fs.limit(120)));
+    res.forEach((d) => {
+      const dd = d.data();
+      const ms = dd.guardado && typeof dd.guardado.toMillis === "function" ? dd.guardado.toMillis() : null;
+      agregar(d.id, "Base de datos (como está ahora)", ms ? new Date(ms).toISOString() : "", dd);
+    });
+  } catch (e) { sinInternet = true; }
+  return { porFecha, sinInternet };
+}
+
+function textoCuando(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : " · " + d.toLocaleString("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
+async function buscarCopias() {
+  const boton = $("buscarCopias");
+  boton.disabled = true;
+  boton.textContent = "Buscando…";
+  try {
+    const { porFecha, sinInternet } = await juntarCopias();
+    copiasEncontradas = porFecha;
+    const fechas = Object.keys(porFecha).sort().reverse();
+    const aviso = sinInternet ? '<p class="nota">No pude conectar con la base de datos: solo busqué en este celular. Con internet, vuelve a buscar.</p>' : "";
+    if (!fechas.length) {
+      $("listaCopias").innerHTML = aviso + '<p class="nota">No encontré copias distintas a lo que ya tienes guardado.</p>';
+      return;
+    }
+    $("listaCopias").innerHTML = aviso + fechas.map((f) =>
+      `<div class="copia-dia"><b>${escapar(fechaLegible(f))}</b>` +
+      porFecha[f].map((x, i) =>
+        `<div class="copia"><div><small>${escapar(x.origen)}${escapar(textoCuando(x.cuando))}</small><br>Vendido ${pesos(Number(x.c.totalVendido) || 0)} · Entregado ${pesos(Number(x.c.entregar) || 0)} · ${(x.c.reservas || []).length} reservas</div>` +
+        `<button class="btn btn-secundario" data-fecha="${escapar(f)}" data-i="${i}">Cargar para revisar</button></div>`).join("") + "</div>").join("");
+  } finally {
+    boton.disabled = false;
+    boton.textContent = "Buscar copias";
+  }
+}
+
+async function cargarCopia(fecha, i) {
+  const x = (copiasEncontradas[fecha] || [])[i];
+  if (!x) return;
+  if (formularioTieneDatos() && !await confirmar(
+    "Esto pone la copia del " + fechaLegible(fecha) + " en la pantalla, en lugar de lo que tienes escrito ahora (se guarda una copia de lo escrito). No cambia nada guardado hasta que toques Guardar cierre. ¿Cargarla?",
+    "Sí, cargar la copia"
+  )) return;
+  respaldarFormulario();
+  cargarCierreEnFormulario(x.c);
+  document.body.classList.remove("en-historial");
+  abrirApp();
+  avisoGuardar("info", "Copia del " + fechaLegible(fecha) + " cargada. Revísala y toca Guardar cierre para dejarla guardada. Si no la quieres, no toques Guardar.");
+}
+
+$("buscarCopias").addEventListener("click", buscarCopias);
+$("listaCopias").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-fecha]");
+  if (b) cargarCopia(b.dataset.fecha, Number(b.dataset.i));
+});
 
 $("listaHist").addEventListener("click", (e) => {
   const boton = e.target.closest(".dia");
