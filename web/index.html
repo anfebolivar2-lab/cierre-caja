@@ -290,6 +290,7 @@
   #dialogoTexto { margin: 0 0 18px; line-height: 1.5; }
   .dialogo-botones { display: flex; flex-direction: column-reverse; gap: 8px; }
   .dialogo-botones .btn { margin: 0; }
+.sub-dev{margin:18px 0 4px;font-size:1rem}
 </style>
 </head>
 <body>
@@ -459,6 +460,10 @@
         <div class="plata"><input id="tiendaTransf" inputmode="numeric" placeholder="0"></div>
       </div>
     </div>
+    <h3 class="sub-dev">Devoluciones</h3>
+    <p class="nota" style="margin-top:0">Si un cliente devolvió algo y se le regresó la plata de la caja (ej: 16 cervezas). Se descuenta de lo que hay que entregar.</p>
+    <div id="listaDevol"></div>
+    <button class="btn btn-agregar" id="agregarDevol">+ Agregar devolución</button>
   </section>
 
   <section class="tarjeta">
@@ -488,6 +493,7 @@
       <tr><td>+ Efectivo tienda</td><td id="rTienda">$0</td></tr>
       <tr><td>+ Efectivo vóley</td><td id="rVoley">$0</td></tr>
       <tr><td>+ Efectivo fútbol</td><td id="rFutbol">$0</td></tr>
+      <tr id="filaDevol" hidden><td>− Devoluciones tienda</td><td class="menos" id="rDevol">$0</td></tr>
       <tr><td>− Salidas de caja</td><td class="menos" id="rGastos">$0</td></tr>
       <tr class="total"><td>= Debe haber en la caja</td><td id="rCaja">$0</td></tr>
     </table>
@@ -647,6 +653,15 @@ function nuevoGasto(datos = {}) {
   return { concepto: datos.concepto || "", valor: datos.valor || 0 };
 }
 
+// Una devolución es una salida de caja cuyo concepto empieza por "Devolución"
+const PREFIJO_DEV = "Devolución";
+function esDevolucion(g) {
+  return /^\s*devoluci[oó]n/i.test(g.concepto || "");
+}
+function textoDevolucion(g) {
+  return (g.concepto || "").replace(/^\s*devoluci[oó]n\s*:?\s*/i, "");
+}
+
 function fechaISO(d) {
   const mes = String(d.getMonth() + 1).padStart(2, "0");
   const dia = String(d.getDate()).padStart(2, "0");
@@ -732,25 +747,33 @@ function pintarReservas() {
 }
 
 function pintarGastos() {
-  const lista = $("listaGastos");
+  pintarLista($("listaGastos"), false);
+  pintarLista($("listaDevol"), true);
+}
+
+function pintarLista(lista, devoluciones) {
   lista.innerHTML = "";
 
   gastos.forEach((g, i) => {
+    if (esDevolucion(g) !== devoluciones) return;
     const caja = document.createElement("div");
     caja.className = "reserva";
     caja.innerHTML = `
       <div class="reserva-top">
-        <input placeholder="Concepto (ej: hielo, domicilio)" data-campo="concepto">
+        <input placeholder="${devoluciones ? "Qué devolvieron (ej: 16 cervezas)" : "Concepto (ej: hielo, domicilio)"}" data-campo="concepto">
         <div class="plata" style="flex:1"><input inputmode="numeric" placeholder="0" data-campo="valor"></div>
         <button class="quitar" title="Quitar">×</button>
       </div>`;
 
     const concepto = caja.querySelector('[data-campo="concepto"]');
     const valor = caja.querySelector('[data-campo="valor"]');
-    concepto.value = g.concepto;
+    concepto.value = devoluciones ? textoDevolucion(g) : g.concepto;
     valor.value = g.valor ? g.valor.toLocaleString("es-CO") : "";
 
-    concepto.addEventListener("input", () => { g.concepto = concepto.value; guardar(); });
+    concepto.addEventListener("input", () => {
+      g.concepto = devoluciones ? PREFIJO_DEV + " " + concepto.value : concepto.value;
+      guardar();
+    });
     valor.addEventListener("input", () => { formatearCampo(valor); g.valor = aNumero(valor.value); calcular(); });
     caja.querySelector(".quitar").addEventListener("click", () => {
       gastos.splice(i, 1);
@@ -812,8 +835,9 @@ function calcular() {
     ? "Falta escoger la cancha (vóley o fútbol) de: " + sinCancha.map((r) => r.nombre.trim() || "reserva sin nombre").join(", ") + ". Mientras tanto se cuenta como vóley."
     : "";
 
-  const salidas = gastos.reduce((suma, g) => suma + g.valor, 0);
-  const efectivoDelDia = tiendaEf + voleyEf + futbolEf - salidas;
+  const devoluciones = gastos.filter(esDevolucion).reduce((suma, g) => suma + g.valor, 0);
+  const salidas = gastos.filter((g) => !esDevolucion(g)).reduce((suma, g) => suma + g.valor, 0);
+  const efectivoDelDia = tiendaEf + voleyEf + futbolEf - salidas - devoluciones;
   const enCaja = base + efectivoDelDia;
 
   $("rBase").textContent = pesos(base);
@@ -821,6 +845,8 @@ function calcular() {
   $("rVoley").textContent = pesos(voleyEf);
   $("rFutbol").textContent = pesos(futbolEf);
   $("rGastos").textContent = pesos(salidas);
+  $("rDevol").textContent = pesos(devoluciones);
+  $("filaDevol").hidden = !devoluciones;
   $("rCaja").textContent = pesos(enCaja);
 
   $("montoEntregar").textContent = pesos(efectivoDelDia);
@@ -858,7 +884,7 @@ function calcular() {
     }
   }
 
-  const resultado = { base, efectivoDelDia, enCaja, salidas, contado, tiendaEf, voleyEf, futbolEf, tiendaTr, voleyTr, futbolTr };
+  const resultado = { base, efectivoDelDia, enCaja, salidas, devoluciones, contado, tiendaEf, voleyEf, futbolEf, tiendaTr, voleyTr, futbolTr };
   pintarTabla(resultado);
   ultimoCalculo = resultado;
   if (typeof refrescarResultadoFotos === "function") refrescarResultadoFotos();
@@ -876,6 +902,7 @@ function filasTabla(c) {
     ["Transferencia vóley", c.voleyTr, -1],
     ["Fútbol", c.futbolEf + c.futbolTr, 1],
     ["Transferencia fútbol", c.futbolTr, -1],
+    ["Devolución tienda", c.devoluciones, -1],
     ["Salidas de caja", c.salidas, -1],
   ];
 
@@ -900,13 +927,14 @@ function detalleLibro(c) {
   ].map((f) => ({ ...f, total: f.ef + f.tr }));
   const total = { concepto: "Total vendido", ef: c.tiendaEf + c.voleyEf + c.futbolEf, tr: c.tiendaTr + c.voleyTr + c.futbolTr };
   total.total = total.ef + total.tr;
-  return { filas, total, salidas: c.salidas, entregar: c.efectivoDelDia };
+  return { filas, total, salidas: c.salidas, devoluciones: c.devoluciones, entregar: c.efectivoDelDia };
 }
 
 function pintarDetalle(c) {
   const d = detalleLibro(c);
   const fila = (f, clase) => `<tr class="${clase || ""}"><td>${escapar(f.concepto)}</td><td>${pesos(f.ef)}</td><td>${pesos(f.tr)}</td><td>${pesos(f.total)}</td></tr>`;
   let html = d.filas.map((f) => fila(f)).join("") + fila(d.total, "final-detalle");
+  if (d.devoluciones) html += `<tr class="resta"><td>Devolución tienda</td><td>−${pesos(d.devoluciones)}</td><td></td><td></td></tr>`;
   if (d.salidas) html += `<tr class="resta"><td>Salidas de caja</td><td>−${pesos(d.salidas)}</td><td></td><td></td></tr>`;
   html += `<tr class="final-detalle"><td>Efectivo que se entrega</td><td>${pesos(d.entregar)}</td><td></td><td></td></tr>`;
   $("tablaDetalle").innerHTML = html;
@@ -1048,6 +1076,14 @@ $("fechaCierre").addEventListener("change", async () => {
   }
   fechaPrevia = nueva;
   cambioUsuario();
+});
+
+$("agregarDevol").addEventListener("click", () => {
+  gastos.push(nuevoGasto({ concepto: PREFIJO_DEV + " " }));
+  pintarGastos();
+  cambioUsuario();
+  const campos = $("listaDevol").querySelectorAll('[data-campo="concepto"]');
+  campos[campos.length - 1].focus();
 });
 
 $("agregarGasto").addEventListener("click", () => {
@@ -1924,7 +1960,7 @@ function dibujarTabla() {
   const fecha = fechaLegible($("fechaCierre").value);
 
   const det = detalleLibro(c);
-  const filasDet = det.filas.length + 1 + (det.salidas ? 1 : 0) + 1;
+  const filasDet = det.filas.length + 1 + (det.devoluciones ? 1 : 0) + (det.salidas ? 1 : 0) + 1;
   const ancho = 900, alto = 190 + filas.length * 64 + 60 + 150 + filasDet * 56;
   const lienzo = document.createElement("canvas");
   lienzo.width = ancho;
@@ -1995,6 +2031,7 @@ function dibujarTabla() {
   };
   for (const f of det.filas) lineaDet(f.concepto, pesos(f.ef), pesos(f.tr), pesos(f.total));
   lineaDet(det.total.concepto, pesos(det.total.ef), pesos(det.total.tr), pesos(det.total.total), true);
+  if (det.devoluciones) lineaDet("Devolución tienda", "−" + pesos(det.devoluciones), "", "", false, "#c0392b");
   if (det.salidas) lineaDet("Salidas de caja", "−" + pesos(det.salidas), "", "", false, "#c0392b");
   lineaDet("Se entrega", pesos(det.entregar), "", "", true, "#1e7d10");
   return lienzo;
@@ -2106,6 +2143,7 @@ $("enviarWhatsapp").addEventListener("click", async () => {
   const lineasDet = dl.filas.map((f) => f.concepto + ": efectivo " + pesos(f.ef) + " · transferencia " + pesos(f.tr) + " · total " + pesos(f.total)).join("\n");
   const mensaje = "Cierre de caja del " + fechaLegible(c.fecha) + "\n\n" + lineasDet +
     "\n\nTotal vendido: " + pesos(c.totalVendido) + " (efectivo " + pesos(dl.total.ef) + " + transferencia " + pesos(dl.total.tr) + ")" +
+    (dl.devoluciones ? "\nDevolución tienda: " + pesos(dl.devoluciones) : "") +
     (dl.salidas ? "\nSalidas de caja: " + pesos(dl.salidas) : "") +
     "\nEntregar: " + pesos(c.entregar) + (c.entregaA ? " a " + c.entregaA : "") + "\nArchivo: " + ultimoArchivo.nombre;
   const a = document.createElement("a");
@@ -2186,6 +2224,7 @@ async function exportar(formato) {
       ["Concepto", "Efectivo", "Transferencia", "Total"],
       ...detalleLibro(c).filas.map((f) => [f.concepto, f.ef, f.tr, f.total]),
       [detalleLibro(c).total.concepto, detalleLibro(c).total.ef, detalleLibro(c).total.tr, detalleLibro(c).total.total],
+      ...(c.devoluciones ? [["Devolución tienda", -c.devoluciones]] : []),
       ...(c.salidas ? [["Salidas de caja", -c.salidas]] : []),
       ["Efectivo que se entrega", c.efectivoDelDia],
       [],
