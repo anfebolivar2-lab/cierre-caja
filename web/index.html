@@ -468,6 +468,7 @@
 
   <section class="tarjeta">
     <h2>Reservas de canchas</h2>
+    <datalist id="listaClientes"></datalist>
     <div id="listaReservas"></div>
     <div class="aviso" id="avisoCancha"></div>
     <button class="btn btn-agregar" id="agregarReserva">+ Agregar reserva</button>
@@ -695,7 +696,44 @@ function nuevaReserva(datos = {}) {
   };
 }
 
+// Clientes frecuentes: se aprenden de los cierres guardados y completan nombre y cancha
+const CLAVE_CLIENTES = "cierre-caja-clientes";
+
+function clientesGuardados() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_CLIENTES)) || {}; } catch (e) { return {}; }
+}
+
+function registrarClientes(lista) {
+  const clientes = clientesGuardados();
+  for (const r of lista || []) {
+    const nombre = String(r.nombre || "").trim().slice(0, 60);
+    if (nombre.length < 2 || (r.cancha !== "voley" && r.cancha !== "futbol")) continue;
+    const clave = nombre.toLowerCase();
+    clientes[clave] = { nombre, cancha: r.cancha, veces: (clientes[clave] ? clientes[clave].veces : 0) + 1 };
+  }
+  // Se guardan como máximo 300 clientes: los de menos visitas se descartan
+  const claves = Object.keys(clientes);
+  if (claves.length > 300) {
+    claves.sort((a, b) => clientes[a].veces - clientes[b].veces).slice(0, claves.length - 300).forEach((k) => delete clientes[k]);
+  }
+  try { localStorage.setItem(CLAVE_CLIENTES, JSON.stringify(clientes)); } catch (e) {}
+  pintarListaClientes();
+}
+
+function pintarListaClientes() {
+  // La primera vez, aprende los clientes de los cierres que ya están guardados en este celular
+  if (localStorage.getItem(CLAVE_CLIENTES) === null) {
+    const todas = [];
+    for (const c of Object.values(historialLocal())) todas.push(...(c.reservas || []));
+    try { localStorage.setItem(CLAVE_CLIENTES, "{}"); } catch (e) {}
+    if (todas.length) { registrarClientes(todas); return; }
+  }
+  const clientes = Object.values(clientesGuardados()).sort((a, b) => b.veces - a.veces || a.nombre.localeCompare(b.nombre));
+  $("listaClientes").innerHTML = clientes.map((c) => `<option value="${escapar(c.nombre)}">${c.cancha === "futbol" ? "Fútbol" : "Vóley"}</option>`).join("");
+}
+
 function pintarReservas() {
+  pintarListaClientes();
   const lista = $("listaReservas");
   lista.innerHTML = "";
 
@@ -704,7 +742,7 @@ function pintarReservas() {
     caja.className = "reserva";
     caja.innerHTML = `
       <div class="reserva-top">
-        <input placeholder="Nombre (ej: Juan Ortiz)" data-campo="nombre">
+        <input placeholder="Nombre (ej: Juan Ortiz)" data-campo="nombre" list="listaClientes" autocomplete="off">
         <select data-campo="cancha">
           <option value="" disabled>Elegir cancha</option>
           <option value="voley">Vóley</option>
@@ -735,6 +773,16 @@ function pintarReservas() {
     transf.value = r.transf ? r.transf.toLocaleString("es-CO") : "";
 
     nombre.addEventListener("input", () => { r.nombre = nombre.value; guardar(); });
+    // Al escoger un cliente conocido, se completa la cancha si todavía no la habían escogido
+    nombre.addEventListener("change", () => {
+      const conocido = clientesGuardados()[nombre.value.trim().toLowerCase()];
+      if (conocido && !r.cancha) {
+        r.cancha = conocido.cancha;
+        cancha.value = conocido.cancha;
+        cancha.classList.remove("sin-cancha");
+        calcular();
+      }
+    });
     cancha.addEventListener("change", () => { r.cancha = cancha.value; cancha.classList.remove("sin-cancha"); calcular(); });
     efectivo.addEventListener("input", () => { formatearCampo(efectivo); r.efectivo = aNumero(efectivo.value); calcular(); });
     transf.addEventListener("input", () => { formatearCampo(transf); r.transf = aNumero(transf.value); calcular(); });
@@ -1498,6 +1546,7 @@ function respaldarDiaLocal(previo) {
 }
 
 function guardarLocal(cierre, pendiente = true) {
+  registrarClientes(cierre.reservas);
   const hist = historialLocal();
   const previo = hist[cierre.fecha];
   // Una sola copia por día en cada sesión: la versión que había antes de empezar a cambiarla
