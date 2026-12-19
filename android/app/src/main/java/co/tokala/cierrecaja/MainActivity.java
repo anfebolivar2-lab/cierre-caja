@@ -99,7 +99,14 @@ public class MainActivity extends Activity {
 
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("image/*");
+                String tipo = "image/*";
+                String[] aceptados = params.getAcceptTypes();
+                if (aceptados != null) {
+                    for (String t : aceptados) {
+                        if (t != null && t.toLowerCase().contains("json")) tipo = "*/*";
+                    }
+                }
+                intent.setType(tipo);
                 if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
                     intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 }
@@ -244,6 +251,7 @@ public class MainActivity extends Activity {
                 if (!paginaConfiable) return false;
                 if (!("image/png".equals(mime) || "image/jpeg".equals(mime)
                         || "application/pdf".equals(mime)
+                        || "application/json".equals(mime)
                         || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(mime))) return false;
                 if (base64 == null || base64.length() > 15 * 1024 * 1024) return false;
                 nombre = nombre == null ? "" : nombre.replace('\\', '/');
